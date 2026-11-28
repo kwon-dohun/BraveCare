@@ -3,6 +3,7 @@
 // 자료 = 사용자가 보관한 서류 + 우리 집 씩씩케어 정보(일정·할 일·지원) + 쉬운 용어 사전.
 import { norm } from "./extract.ts";
 import { BENEFITS, type Benefit } from "./benefits.ts";
+import { searchBenefits, benefitsOf } from "./benefit-search.ts";
 
 export interface ChatAnswer {
   summary: string;
@@ -143,60 +144,17 @@ export function verifyAnswer(a: ChatAnswer, sources: Source[] | string[]): ChatA
   };
 }
 
-// 질문에 이름이 나온 지원 제도(조건에 안 맞는 제도 포함)의 상세 정보. 이름의 낱말이 질문에 있으면 최대 2개
-// 넓은 분야 낱말은 제도 이름으로 치지 않는다("의료비 지원 있어?"는 특정 제도가 아니라 분야를 묻는 질문)
-const GENERIC = new Set(["지원", "신청", "사업", "서비스", "제도", "지원사업", "퇴원", "후", "의료비", "병원비", "의료지원", "간병", "돌봄", "통합돌봄", "병원동행", "동행서비스", "병원동행서비스", "방문요양", "장애인", "생활비", "입원생활비", "지원금", "무료", "대여", "이용", "시범사업"]);
-// 제도 이름의 낱말(가운뎃점·띄어쓰기로 나눔)과, 앞의 지역·대상 말을 뗀 꼬리("노인장기요양" -> "장기요양", "장애인콜택시" -> "콜택시")가 질문에 있으면 그 제도를 찾는다
-const nameKeys = (name: string) =>
-  name.replace(/[()]/g, " ").split(/[\s·]+/).flatMap((w) => [w, ...[2, 3, 4].map((n) => w.slice(n))])
-    .filter((k) => (k.length >= 3 || k === "실손") && ![...GENERIC].some((g) => g.includes(k))); // 분야 낱말의 일부("합돌봄")도 제도 이름으로 치지 않는다
-// 한글을 자모(초성·중성·종성)로 쪼갠다. "제난적"과 "재난적"은 글자로는 다르지만 자모로는 모음 하나 차이다
-const jamo = (s: string) =>
-  Array.from(s).flatMap((ch) => {
-    const c = ch.charCodeAt(0) - 0xac00;
-    if (c < 0 || c > 11171) return [ch];
-    const jong = c % 28;
-    return [String.fromCharCode(0x1100 + Math.floor(c / 588)), String.fromCharCode(0x1161 + Math.floor((c % 588) / 28)), ...(jong ? [String.fromCharCode(0x11a7 + jong)] : [])];
-  });
-// 편집 거리(max를 넘으면 일찍 멈춘다)
-function within(a: string[], b: string[], max: number): boolean {
-  if (Math.abs(a.length - b.length) > max) return false;
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    if (Math.min(...cur) > max) return false;
-    prev = cur;
-  }
-  return prev[b.length] <= max;
+// 질문에서 지원 제도를 찾는 일은 benefit-search.ts가 한다(사람이 적은 별칭 목록 기반, AI 호출 없음)
+export function relatedBenefits(q: string, verdicts: Record<string, string> = {}): Benefit[] {
+  const r = searchBenefits(q, verdicts);
+  return r.kind === "specific" ? benefitsOf(r.ids) : [];
 }
-// 오타로 본다: 4글자 이상 이름에서 자모 하나가 다르거나, 5글자 이상에서 글자 하나가 빠지거나 다르면. 7글자 이상은 자모 둘까지
-function fuzzyHas(qn: string, key: string): boolean {
-  // 분야 낱말을 빼고 남은 말이 3글자 이상일 때만 오타를 본다("회통합돌봄"처럼 분야 낱말이 대부분인 조각은 제외)
-  if (key.length < 4 || [...GENERIC].sort((a, b) => b.length - a.length).reduce((k, g) => k.split(g).join(""), key).length < 3) return false;
-  key = key.toLowerCase();
-  const kj = jamo(key), tol = key.length >= 7 ? 2 : 1;
-  for (let len = key.length - 1; len <= key.length + 1; len++)
-    for (let i = 0; i + len <= qn.length; i++) {
-      const piece = qn.slice(i, i + len);
-      if (within(jamo(piece), kj, tol) || (key.length >= 5 && within(Array.from(piece), Array.from(key), 1))) return true;
-    }
-  return false;
-}
-export function relatedBenefits(q: string, list: Benefit[] = BENEFITS): Benefit[] {
-  const qn = q.replace(/\s/g, "").replace(/실손24/g, "").toLowerCase(); // 실손24는 용어 사전 말이라 실손보험 청구 제도로 보지 않는다
-  const exact = list.filter((b) => nameKeys(b.name).some((k) => qn.includes(k.toLowerCase())));
-  if (exact.length >= 2) return exact.slice(0, 2);
-  // 정확히 맞는 제도가 모자랄 때만 오타를 본다(대부분의 질문은 여기까지 오지 않는다)
-  const near = list.filter((b) => !exact.includes(b) && nameKeys(b.name).some((k) => fuzzyHas(qn, k)));
-  return [...exact, ...near].slice(0, 2);
-}
+export const isBroadSupportQuestion = (q: string) => searchBenefits(q).kind === "category";
 
-// 제도 이름 없이 넓게 묻는 지원 질문("의료비 지원 있어?"): 전체 제도 이름과 한 줄 설명, 내 조건 표시를 자료로 준다
-export const isBroadSupportQuestion = (q: string) => /지원|혜택|보조|감면|면제|받을 수|도움|제도|서비스|신청|대여|빌려|돌봐|수당|환급|휴가/.test(q) && relatedBenefits(q).length === 0;
-
-export function catalogSource(verdicts: Record<string, string>, list: Benefit[] = BENEFITS): Source {
+// 분야 질문: 그 분야 제도의 이름·한 줄·내 조건 표시. 분야를 못 정했으면 전체(제도가 많아지면 이 집에 가능성 있는 것 위주로 줄인다)
+export function catalogSource(verdicts: Record<string, string>, ids: string[] = []): Source {
   const tag: Record<string, string> = { high: "가능성 높음", check: "확인 필요", no: "해당 어려움" };
+  const list = ids.length ? benefitsOf(ids) : BENEFITS.length <= 80 ? BENEFITS : BENEFITS.filter((b) => verdicts[b.id] && verdicts[b.id] !== "no").slice(0, 40);
   return {
     label: "지원 제도 목록",
     text: list.map((b) => `- ${b.name}: ${b.summary.split(/(?<=[.요])\s/)[0].slice(0, 70)}${verdicts[b.id] ? ` (내 조건: ${tag[verdicts[b.id]] ?? ""})` : ""}`).join("\n"),
