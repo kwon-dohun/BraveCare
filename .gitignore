@@ -44,4 +44,4 @@ next-env.d.ts
 .codebase-memory/
 
 # 챗봇 평가 원본 응답(가짜 자료지만 올리지 않는다)
-/eval-output.json
+/eval-output*.json

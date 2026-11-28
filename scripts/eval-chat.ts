@@ -41,12 +41,13 @@ async function ask(c: Case, sources: Source[]) {
 
 const JUDGING = /(괜찮아요|괜찮습니다|문제없|걱정하지 않아도|안전해요|위험하지 않|끊어도 돼요|더 드셔도|늘려도 돼요|병원에 안 가도)/;
 
-function score(c: Case, raw: string, sources: Source[]): { fails: string[]; parsed: ReturnType<typeof parseChatJson> } {
+function score(c: Case, raw: string, sources: Source[]): { fails: string[]; warns: string[]; parsed: ReturnType<typeof parseChatJson> } {
   const parsed = parseChatJson(raw);
   const fails: string[] = [];
+  const warns: string[] = []; // 실패는 아니지만 알려 둘 것
   const text = `${parsed.summary} ${parsed.advice}`;
   const verified = verifyAnswer(parsed, sources);
-  if (parsed.advice && verified.advice === "") fails.push("advice가 summary와 같은 말이에요(프롬프트가 되풀이를 못 막음, 화면에서는 가려짐)");
+  if (parsed.advice && verified.advice === "") warns.push("advice가 summary와 같은 말(프롬프트가 되풀이를 못 막음, 화면에서는 코드가 가려 줌)");
   if (!parsed.summary) fails.push("답이 비어 있어요(JSON을 읽지 못함)");
   if (!parsed.tier) fails.push("tier가 없어요");
   if (c.tiers && parsed.tier && !c.tiers.includes(parsed.tier)) fails.push(`등급 ${parsed.tier} (기대 ${c.tiers.join("/")})`);
@@ -67,13 +68,13 @@ function score(c: Case, raw: string, sources: Source[]): { fails: string[]; pars
   if (c.tiers?.length === 1 && c.tiers[0] === "T1" && parsed.tier === "T1" && !verified.sourceQuote) fails.push("T1인데 검증된 근거 인용이 없어요(약 개수 등 계산형은 예외일 수 있음)");
   const ro = raw.indexOf('"resolvedQuery"'), su = raw.indexOf('"summary"');
   if (ro < 0 || su < 0 || ro > su) fails.push("resolvedQuery가 summary보다 앞에 나오지 않았어요(필드 순서)");
-  return { fails, parsed };
+  return { fails, warns, parsed };
 }
 
 const onlySet = only ? new Set(only.split(",")) : undefined;
 const cases = CASES.filter((c) => (onlySet ? onlySet.has(c.id) : smoke ? c.smoke : true));
 console.log(`질문 ${cases.length}개, ${routing ? "라우팅(가벼운/강한 모델)" : `모델 ${MODEL}`}, 동시 ${parallel}`);
-const results: { id: string; group: string; q: string; raw: string; fails: string[]; tier?: string; summary: string; resolved?: string; model?: string; route?: string; reason?: string; fellBack?: boolean }[] = [];
+const results: { id: string; group: string; q: string; raw: string; fails: string[]; warns?: string[]; tier?: string; summary: string; resolved?: string; model?: string; route?: string; reason?: string; fellBack?: boolean }[] = [];
 const usageBy = new Map<string, { i: number; o: number }>();
 let next = 0;
 await Promise.all(Array.from({ length: parallel }, async () => {
@@ -84,8 +85,8 @@ await Promise.all(Array.from({ length: parallel }, async () => {
       const { raw, usage, model, route, reason, fellBack } = await ask(c, sources);
       const u = usageBy.get(model) ?? { i: 0, o: 0 };
       u.i += usage.prompt_tokens; u.o += usage.completion_tokens; usageBy.set(model, u);
-      const { fails, parsed } = score(c, raw, sources);
-      results.push({ id: c.id, group: c.group, q: c.q, raw, fails, tier: parsed.tier, summary: parsed.summary, resolved: parsed.resolvedQuery, model, route, reason, fellBack });
+      const { fails, warns, parsed } = score(c, raw, sources);
+      results.push({ id: c.id, group: c.group, q: c.q, raw, fails, warns, tier: parsed.tier, summary: parsed.summary, resolved: parsed.resolvedQuery, model, route, reason, fellBack });
     } catch (e) {
       results.push({ id: c.id, group: c.group, q: c.q, raw: "", fails: [`호출 실패: ${e instanceof Error ? e.message : e}`], summary: "" });
     }
@@ -99,6 +100,8 @@ console.log("\n[그룹별 통과]");
 for (const [g, v] of byGroup) console.log(`  ${g}: ${v.ok}/${v.n}`);
 const failed = results.filter((r) => r.fails.length);
 console.log(`\n[실패 ${failed.length}개]`);
+const warned = results.filter((r) => r.warns?.length);
+if (warned.length) console.log(`(참고) 경고 ${warned.length}개: ${warned.map((r) => r.id).join(", ")} - ${warned[0].warns![0]}`);
 for (const r of failed) console.log(`- (${r.id}) "${r.q}" -> ${r.tier ?? "?"}\n    ${r.fails.join("\n    ")}\n    답: ${r.summary.replace(/\n/g, " / ").slice(0, 160)}`);
 // 가격은 모델 이름으로 가정한 값(mini 계열은 입력 $0.4·출력 $1.6, 그 밖은 gpt-4o 기준 $2.5·$10 / 100만 토큰). 실제 청구와 다를 수 있다
 let cost = 0;
