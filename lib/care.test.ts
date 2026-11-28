@@ -4,7 +4,7 @@ import { taskIcs, feedIcs } from "./ics.ts";
 import { summarize, type Daily } from "./report.ts";
 import { timeContextCheer, weekendDischargeWarning } from "./format.ts";
 import { searchGlossary, GLOSSARY } from "./glossary.ts";
-import { isEmergency, isCrisis, verifyAnswer, parseChatJson, chips, clipSentence, relatedBenefits, historyText, isBroadSupportQuestion, catalogSource, hasUnsourcedFact } from "./chat.ts";
+import { isEmergency, isCrisis, verifyAnswer, parseChatJson, chips, clipSentence, relatedBenefits, historyText, isBroadSupportQuestion, catalogSource, hasUnsourcedFact, benefitSourcesFor } from "./chat.ts";
 import { itemsFromText, maskIds } from "./extract.ts";
 import { phaseOf, seedTasks } from "./timeline.ts";
 import { identifyScannedPacketDocs } from "./packet.ts";
@@ -273,6 +273,14 @@ test("지원 제도 찾기: 줄임말·띄어쓰기 변형은 제도를 찾고, 
     assert.ok(isBroadSupportQuestion(q), `${q}는 목록 질문이에요`);
   }
   for (const q of ["오늘 뭐부터 하면 돼?", "샤워는 언제부터 돼?", "이 약 언제 먹어?", "실손24가 뭐야?"]) assert.ok(!isBroadSupportQuestion(q), `${q}에는 목록을 붙이지 않아요`);
+});
+
+test("이어지는 질문은 직전 질문의 제도 정보를 쓴다(이름이 없으면 직전에서, 분야를 말하면 현재 질문이 우선)", () => {
+  const prev = [{ q: "재난적의료비 신청 조건이 뭐야?", a: "x" }];
+  assert.ok(benefitSourcesFor("그럼 어디서 신청해?", prev)[0].label.includes("재난적의료비 지원"));
+  assert.ok(benefitSourcesFor("비용은 얼마야?", prev)[0].label.includes("재난적의료비 지원"));
+  assert.equal(benefitSourcesFor("의료비 지원 있어?", prev)[0].label, "지원 제도 목록");
+  assert.equal(benefitSourcesFor("샤워는 언제부터 돼?", []).length, 0);
 });
 
 test("이전 대화는 최근 3번까지만 붙인다", () => {
