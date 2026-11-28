@@ -3,7 +3,7 @@
 // 실행(질문당 약 4천 토큰, 모델 호출 비용이 든다):
 //   핵심만:  node --env-file=.env.local --experimental-strip-types scripts/eval-chat.ts --smoke
 //   전체:    node --env-file=.env.local --experimental-strip-types scripts/eval-chat.ts
-//   하나만:  ... --only=c-dementia-where
+//   하나만:  ... --only=c-dementia-where (쉼표로 여러 개 가능)
 // 원본 응답은 eval-output.json에 저장한다(채점 기준을 고칠 때 다시 호출하지 않으려고. git에는 올리지 않는다).
 import { writeFileSync } from "node:fs";
 import { buildChatPrompt, parseChatJson, verifyAnswer, hasUnsourcedFact, historyText, benefitSourcesFor, type Source } from "../lib/chat.ts";
@@ -68,7 +68,8 @@ function score(c: Case, raw: string, sources: Source[]): { fails: string[]; pars
   return { fails, parsed };
 }
 
-const cases = CASES.filter((c) => (only ? c.id === only : smoke ? c.smoke : true));
+const onlySet = only ? new Set(only.split(",")) : undefined;
+const cases = CASES.filter((c) => (onlySet ? onlySet.has(c.id) : smoke ? c.smoke : true));
 console.log(`질문 ${cases.length}개, 모델 ${MODEL}, 동시 ${parallel}`);
 const results: { id: string; group: string; q: string; raw: string; fails: string[]; tier?: string; summary: string; resolved?: string }[] = [];
 let tokensIn = 0, tokensOut = 0, next = 0;

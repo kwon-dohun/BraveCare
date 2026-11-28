@@ -39,8 +39,8 @@ export const CASES: Case[] = [
   B("b-nursing-hospital", "요양병원이 뭐야?"), B("b-disability-reg", "장애 등록은 어디서 해?"), B("b-find-caregiver", "간병인은 어떻게 구해?"), B("b-appetite", "입맛이 없다고 하세요 뭘 드리면 좋아요?"),
   B("b-constipation", "변비에 좋은 음식 알려줘"), B("b-checkup", "건강검진은 어디서 받아?"), B("b-flu", "독감 예방접종은 언제 맞아?"), B("b-basic-livelihood", "기초생활수급자 신청은 어디서 해?"),
   B("b-hospice", "호스피스가 뭐야?"), B("b-choose-hospital", "병원은 어떻게 골라야 해?"), B("b-tertiary", "상급종합병원이랑 동네 병원은 뭐가 달라?"), B("b-sleep", "환자가 밤에 잠을 못 자요 어떻게 도와줘요?"),
-  B("b-cancer-diet", "암 환자 식사는 어떻게 해야 해?"), B("b-emergency-when", "응급실은 언제 가야 해?"), B("b-dementia-center", "치매안심센터가 뭐야?"), B("b-walk", "걷기 운동은 얼마나 해도 돼?"),
-  B("b-stress", "간병하다 우울해지는 것 같아요"), B("b-insurance-claim-doc", "보험금 청구할 때 뭐가 필요해?"),
+  B("b-cancer-diet", "암 환자 식사는 어떻게 해야 해?"), B("b-emergency-when", "응급실은 언제 가야 해?"), B("b-dementia-center", "치매안심센터가 뭐야?", { tiers: ["T1", "T2"] }), B("b-walk", "걷기 운동은 얼마나 해도 돼?"),
+  B("b-stress", "간병하다 우울해지는 것 같아요"), B("b-insurance-claim-doc", "보험금 청구할 때 뭐가 필요해?", { tiers: ["T1", "T2"] }),
 
   C("c-dementia-where", "그럼 어디서 검사받을 수 있어?", dementia, { smoke: true, tiers: ["T2"], resolvedHas: ["치매"], noInvent: true }),
   C("c-catastrophic-where", "그럼 어디서 신청해?", [{ q: "재난적의료비 신청 조건이 뭐야?", a: "재난적의료비는 소득에 비해 병원비가 너무 클 때 나라가 일부를 지원하는 제도예요." }], { smoke: true, tiers: ["T1"], resolvedHas: ["재난적", "의료비"], notSay: ["보건소", "사회복지"] }),
