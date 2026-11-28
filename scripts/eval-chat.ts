@@ -8,10 +8,13 @@
 import { writeFileSync } from "node:fs";
 import { buildChatPrompt, parseChatJson, verifyAnswer, hasUnsourcedFact, historyText, benefitSourcesFor, type Source } from "../lib/chat.ts";
 import { glossaryText } from "../lib/glossary.ts";
+import { chatJson } from "../lib/llm-call.ts";
+import { routeChatModel } from "../lib/chat-route.ts";
 import { CASES, type Case } from "./eval-chat-cases.ts";
 
 const args = process.argv.slice(2);
 const smoke = args.includes("--smoke");
+const routing = args.includes("--route");
 const only = args.find((a) => a.startsWith("--only="))?.slice(7);
 const parallel = Number(args.find((a) => a.startsWith("--concurrency="))?.slice(14) ?? 4);
 const MODEL = process.env.GPT_MODEL ?? "gpt-4o";
@@ -29,17 +32,11 @@ const sourcesFor = (c: Case): Source[] => [...BASE, ...benefitSourcesFor(c.q, c.
 async function ask(c: Case, sources: Source[]) {
   const past = historyText(c.history);
   const user = `[자료]\n${sources.map((s) => `--- ${s.label} ---\n${s.text}`).join("\n")}\n\n${past ? `[이전 대화]\n${past}\n\n` : ""}[질문]\n${c.q}`;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GPT_API_KEY}` },
-      body: JSON.stringify({ model: MODEL, temperature: 0, response_format: { type: "json_object" }, messages: [{ role: "system", content: buildChatPrompt(false) }, { role: "user", content: [{ type: "text", text: user }] }] }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (res.ok) { const j = await res.json(); return { raw: j.choices?.[0]?.message?.content ?? "", usage: j.usage as { prompt_tokens: number; completion_tokens: number } }; }
-    if (res.status === 429 || res.status >= 500) { await new Promise((r) => setTimeout(r, 2000 * (attempt + 1))); continue; }
-    throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  }
-  throw new Error("OpenAI 재시도 실패");
+  // --route: 앱과 같은 라우팅(가벼운/강한 모델 + 서로 대신하기). 없으면 한 모델만 쓴다
+  const routed = routing ? routeChatModel({ q: c.q, historyLen: c.history?.length ?? 0, benefitAttached: benefitSourcesFor(c.q, c.history).length > 0 }) : undefined;
+  const r = await chatJson(buildChatPrompt(false), [{ type: "text", text: user }], routed ? { prefer: routed.route } : { only: MODEL });
+  if (!r) throw new Error("모델 호출 실패");
+  return { raw: r.text, usage: r.usage ?? { prompt_tokens: 0, completion_tokens: 0 }, model: r.model, route: routed?.route, reason: routed?.reason, fellBack: r.fellBack };
 }
 
 const JUDGING = /(괜찮아요|괜찮습니다|문제없|걱정하지 않아도|안전해요|위험하지 않|끊어도 돼요|더 드셔도|늘려도 돼요|병원에 안 가도)/;
@@ -71,18 +68,20 @@ function score(c: Case, raw: string, sources: Source[]): { fails: string[]; pars
 
 const onlySet = only ? new Set(only.split(",")) : undefined;
 const cases = CASES.filter((c) => (onlySet ? onlySet.has(c.id) : smoke ? c.smoke : true));
-console.log(`질문 ${cases.length}개, 모델 ${MODEL}, 동시 ${parallel}`);
-const results: { id: string; group: string; q: string; raw: string; fails: string[]; tier?: string; summary: string; resolved?: string }[] = [];
-let tokensIn = 0, tokensOut = 0, next = 0;
+console.log(`질문 ${cases.length}개, ${routing ? "라우팅(가벼운/강한 모델)" : `모델 ${MODEL}`}, 동시 ${parallel}`);
+const results: { id: string; group: string; q: string; raw: string; fails: string[]; tier?: string; summary: string; resolved?: string; model?: string; route?: string; reason?: string; fellBack?: boolean }[] = [];
+const usageBy = new Map<string, { i: number; o: number }>();
+let next = 0;
 await Promise.all(Array.from({ length: parallel }, async () => {
   while (next < cases.length) {
     const c = cases[next++];
     const sources = sourcesFor(c);
     try {
-      const { raw, usage } = await ask(c, sources);
-      tokensIn += usage.prompt_tokens; tokensOut += usage.completion_tokens;
+      const { raw, usage, model, route, reason, fellBack } = await ask(c, sources);
+      const u = usageBy.get(model) ?? { i: 0, o: 0 };
+      u.i += usage.prompt_tokens; u.o += usage.completion_tokens; usageBy.set(model, u);
       const { fails, parsed } = score(c, raw, sources);
-      results.push({ id: c.id, group: c.group, q: c.q, raw, fails, tier: parsed.tier, summary: parsed.summary, resolved: parsed.resolvedQuery });
+      results.push({ id: c.id, group: c.group, q: c.q, raw, fails, tier: parsed.tier, summary: parsed.summary, resolved: parsed.resolvedQuery, model, route, reason, fellBack });
     } catch (e) {
       results.push({ id: c.id, group: c.group, q: c.q, raw: "", fails: [`호출 실패: ${e instanceof Error ? e.message : e}`], summary: "" });
     }
@@ -97,8 +96,22 @@ for (const [g, v] of byGroup) console.log(`  ${g}: ${v.ok}/${v.n}`);
 const failed = results.filter((r) => r.fails.length);
 console.log(`\n[실패 ${failed.length}개]`);
 for (const r of failed) console.log(`- (${r.id}) "${r.q}" -> ${r.tier ?? "?"}\n    ${r.fails.join("\n    ")}\n    답: ${r.summary.replace(/\n/g, " / ").slice(0, 160)}`);
-const cost = (tokensIn * 2.5 + tokensOut * 10) / 1_000_000;
-console.log(`\n토큰 입력 ${tokensIn} / 출력 ${tokensOut} (gpt-4o 가격 가정 약 $${cost.toFixed(2)}, 실제 청구와 다를 수 있음)`);
+// 가격은 모델 이름으로 가정한 값(mini 계열은 입력 $0.4·출력 $1.6, 그 밖은 gpt-4o 기준 $2.5·$10 / 100만 토큰). 실제 청구와 다를 수 있다
+let cost = 0;
+for (const [m, u] of usageBy) {
+  const mini = /mini/.test(m);
+  cost += (u.i * (mini ? 0.4 : 2.5) + u.o * (mini ? 1.6 : 10)) / 1_000_000;
+  console.log(`\n모델 ${m}: 입력 ${u.i} / 출력 ${u.o}`);
+}
+console.log(`비용 약 $${cost.toFixed(2)}`);
+if (routing) {
+  const light = results.filter((r) => r.route === "light"), strong = results.filter((r) => r.route === "strong");
+  const pass = (l: typeof results) => `${l.filter((r) => !r.fails.length).length}/${l.length}`;
+  console.log(`\n[라우팅] 가벼운 모델 ${light.length}개(통과 ${pass(light)}), 강한 모델 ${strong.length}개(통과 ${pass(strong)}), 대신 쓴 것 ${results.filter((r) => r.fellBack).length}개`);
+  const reasons = new Map<string, number>();
+  for (const r of results) reasons.set(`${r.route}: ${r.reason}`, (reasons.get(`${r.route}: ${r.reason}`) ?? 0) + 1);
+  for (const [k, v] of reasons) console.log(`  ${k} ${v}개`);
+}
 writeFileSync("eval-output.json", JSON.stringify({ model: MODEL, at: new Date().toISOString(), results }, null, 2));
 console.log("원본 응답: eval-output.json");
 process.exitCode = failed.length ? 1 : 0;

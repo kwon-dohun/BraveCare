@@ -3,7 +3,9 @@ import { revalidatePath } from "next/cache";
 import { db, resolve, logEvent, soloOwner, type Auth } from "@/lib/db";
 import { act } from "@/lib/push";
 import { todaySeoul } from "@/lib/load";
-import { askJson, hasModel } from "@/lib/openai";
+import { hasModel } from "@/lib/openai";
+import { chatJson } from "@/lib/llm-call";
+import { routeChatModel } from "@/lib/chat-route";
 import { limit } from "@/lib/scan";
 import { kcdLookup, type KcdHit } from "@/lib/kcd";
 import { itemsFromText, maskIds, cleanFields, fieldLines, DOC_TYPES, type DocFields, type DocItem, type DocType } from "@/lib/extract";
@@ -147,12 +149,17 @@ export async function askChat(a: Auth, question: string, history: Past[] = []): 
     sources.push({ label: "식약처 DUR(의약품 안전사용 정보, 가장 최근 약봉투의 약끼리 확인)", text: found.length ? found.join("\n") : `가장 최근 약봉투의 약(${latestMeds.map(baseName).join(", ")})끼리는 식약처 DUR 병용금기·효능군중복에 걸리는 조합이 없어요.` });
   }
   const verdicts = Object.fromEntries(data.results.map((r) => [r.benefit.id, r.verdict]));
-  sources.push(...benefitSourcesFor(q, Array.isArray(history) ? history : [], verdicts));
+  const hist = Array.isArray(history) ? history : [];
+  const benefitSrc = benefitSourcesFor(q, hist, verdicts);
+  sources.push(...benefitSrc);
   const prompt = buildChatPrompt(!!data.isSelfCare);
-  const past = historyText(Array.isArray(history) ? history : []);
-  const raw = await askJson(prompt, [{ type: "text", text: `[자료]\n${sources.map((s) => `--- ${s.label} ---\n${s.text}`).join("\n")}\n\n${past ? `[이전 대화]\n${past}\n\n` : ""}[질문]\n${q}` }]);
-  if (raw === null) throw new Error("지금은 답을 만들지 못했어요. 잠시 뒤에 다시 물어봐 주세요");
-  const parsed = parseChatJson(raw);
+  const past = historyText(hist);
+  // 자료가 질문에 직접 답을 담은 질문은 가벼운 모델, 나머지는 강한 모델. CHAT_ROUTING=off이면 항상 강한 모델. 한도·오류 때는 서로 대신한다
+  const routed = process.env.CHAT_ROUTING === "off" ? { route: "strong" as const, reason: "라우팅 꺼짐" } : routeChatModel({ q, historyLen: hist.length, benefitAttached: benefitSrc.length > 0 });
+  const r = await chatJson(prompt, [{ type: "text", text: `[자료]\n${sources.map((s) => `--- ${s.label} ---\n${s.text}`).join("\n")}\n\n${past ? `[이전 대화]\n${past}\n\n` : ""}[질문]\n${q}` }], { prefer: routed.route });
+  await logEvent(actor.caseId, "chat_routed", { route: routed.route, reason: routed.reason, model: r?.model ?? "none", fell_back: !!r?.fellBack }); // 질문 내용은 남기지 않는다
+  if (!r) throw new Error("지금은 답을 만들지 못했어요. 잠시 뒤에 다시 물어봐 주세요");
+  const parsed = parseChatJson(r.text);
   if (parsed.crisis) return CRISIS_ANSWER; // 코드가 못 잡은 위기 표현도 AI가 뜻으로 읽어 잡으면 모델 답 대신 상담전화 안내
   return verifyAnswer(parsed, sources);
 }
