@@ -51,7 +51,8 @@ export default function ChatBox({ auth, chips, docCount, initial }: { auth: Auth
       if (a.summary === CRISIS_ANSWER.summary) setCrisis(true);
       setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, a } : x)));
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "문제가 생겼어요";
+      // 응급 표현이 있는 질문은 AI가 실패해도 급할 때 할 일을 먼저 알린다
+      const msg = isEmergency(q) ? "지금 답을 드리지 못했어요. 증상이 급하면 119나 담당 병원에 바로 연락해 주세요." : e instanceof Error ? e.message : "문제가 생겼어요";
       setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, err: msg } : x)));
     } finally {
       setBusy(false);
