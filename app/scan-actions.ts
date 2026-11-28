@@ -7,7 +7,7 @@ import { askJson, hasModel } from "@/lib/openai";
 import { limit } from "@/lib/scan";
 import { kcdLookup, type KcdHit } from "@/lib/kcd";
 import { itemsFromText, maskIds, cleanFields, fieldLines, DOC_TYPES, type DocFields, type DocItem, type DocType } from "@/lib/extract";
-import { buildChatPrompt, CRISIS_ANSWER, parseChatJson, verifyAnswer, benefitSource, catalogSource, historyText, type ChatAnswer, type Past, type Source } from "@/lib/chat";
+import { buildChatPrompt, CRISIS_ANSWER, parseChatJson, verifyAnswer, benefitSourcesFor, historyText, type ChatAnswer, type Past, type Source } from "@/lib/chat";
 import { DOC_TYPE_LABEL } from "@/lib/extract";
 import { loadCase } from "@/lib/load";
 import { caseBrief } from "@/lib/brief";
@@ -16,7 +16,6 @@ import { baseName, drugInfo, suggestNames, durMeds, durFindings } from "@/lib/dr
 
 const seoulDay = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 import { glossaryText } from "@/lib/glossary";
-import { searchBenefits, benefitsOf } from "@/lib/benefit-search";
 
 
 // 병원 문자·알림톡 붙여넣기. AI 없이 날짜가 있는 줄만 일정 후보로 뽑는다.
@@ -148,9 +147,7 @@ export async function askChat(a: Auth, question: string, history: Past[] = []): 
     sources.push({ label: "식약처 DUR(의약품 안전사용 정보, 가장 최근 약봉투의 약끼리 확인)", text: found.length ? found.join("\n") : `가장 최근 약봉투의 약(${latestMeds.map(baseName).join(", ")})끼리는 식약처 DUR 병용금기·효능군중복에 걸리는 조합이 없어요.` });
   }
   const verdicts = Object.fromEntries(data.results.map((r) => [r.benefit.id, r.verdict]));
-  const found = searchBenefits(q, verdicts);
-  if (found.kind === "specific") for (const b of benefitsOf(found.ids)) sources.push(benefitSource(b));
-  else if (found.kind === "category") sources.push(catalogSource(verdicts, found.ids, found.note));
+  sources.push(...benefitSourcesFor(q, Array.isArray(history) ? history : [], verdicts));
   const prompt = buildChatPrompt(!!data.isSelfCare);
   const past = historyText(Array.isArray(history) ? history : []);
   const raw = await askJson(prompt, [{ type: "text", text: `[자료]\n${sources.map((s) => `--- ${s.label} ---\n${s.text}`).join("\n")}\n\n${past ? `[이전 대화]\n${past}\n\n` : ""}[질문]\n${q}` }]);

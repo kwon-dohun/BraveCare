@@ -42,3 +42,6 @@ next-env.d.ts
 
 # 코드 분석 도구 캐시
 .codebase-memory/
+
+# 챗봇 평가 원본 응답(가짜 자료지만 올리지 않는다)
+/eval-output.json

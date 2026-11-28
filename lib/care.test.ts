@@ -4,7 +4,7 @@ import { taskIcs, feedIcs } from "./ics.ts";
 import { summarize, type Daily } from "./report.ts";
 import { timeContextCheer, weekendDischargeWarning } from "./format.ts";
 import { searchGlossary, GLOSSARY } from "./glossary.ts";
-import { isEmergency, isCrisis, verifyAnswer, parseChatJson, chips, clipSentence, relatedBenefits, historyText, isBroadSupportQuestion, catalogSource } from "./chat.ts";
+import { isEmergency, isCrisis, verifyAnswer, parseChatJson, chips, clipSentence, relatedBenefits, historyText, isBroadSupportQuestion, catalogSource, hasUnsourcedFact } from "./chat.ts";
 import { itemsFromText, maskIds } from "./extract.ts";
 import { phaseOf, seedTasks } from "./timeline.ts";
 import { identifyScannedPacketDocs } from "./packet.ts";
@@ -230,6 +230,26 @@ test("지원 제도 찾기: 어르신이 쓸 법한 오타·소리 나는 대로
   const t0 = performance.now();
   relatedBenefits("퇴원하고 집에 왔는데 아버지가 밥을 잘 못 드시고 걷는 것도 힘들어하세요 병원에 다시 가야 하는지 궁금하고 보험 서류도 챙겨야 하는데 뭐부터 해야 할지 모르겠어요 그리고 약도 많아서 헷갈려요 언제 어떤 약을 먹어야 하는지 알려주세요");
   assert.ok(performance.now() - t0 < 300, "오타 찾기가 너무 느려요");
+});
+
+test("답변 등급: 등급을 읽고, T4는 후속 버튼·의료진 질문을 비운다", () => {
+  const a = parseChatJson('{"resolvedQuery":"치매 검사는 어디서 받아?","tier":"T2","summary":"일반적으로 보건소에서요.","suggestDoctorQuestion":"x","followUps":["재난적의료비 지원이 뭐야?"]}');
+  assert.equal(a.tier, "T2");
+  assert.equal(a.resolvedQuery, "치매 검사는 어디서 받아?");
+  assert.equal(parseChatJson('{"summary":"x","tier":"T9"}').tier, undefined);
+  const v = verifyAnswer({ ...a, tier: "T4" }, [{ label: "x", text: "y" }]);
+  assert.deepEqual(v.followUps, []);
+  assert.equal(v.suggestDoctorQuestion, undefined);
+});
+
+test("후검사: 자료에 없는 전화번호·금액만 확인 안내를 붙이고, 대표번호·일반 숫자는 건드리지 않는다", () => {
+  const src = "건강보험공단 1577-1000 신청비 5,000원 지원 한도 300만 원";
+  assert.equal(hasUnsourcedFact("119에 전화하세요. 65세 이상이고 3일 뒤 1~2주 안에 129에 문의해요", src), false);
+  assert.equal(hasUnsourcedFact("1577-1000으로 문의하세요. 5000원이에요. 300만원까지예요", src), false);
+  assert.equal(hasUnsourcedFact("보건소 02-123-4567로 전화하세요", src), true);
+  assert.equal(hasUnsourcedFact("비용은 20만 원 정도예요", src), true);
+  const v = verifyAnswer({ summary: "보건소 02-123-4567로 문의하세요.", sourceQuote: "", advice: "" }, [{ label: "x", text: src }]);
+  assert.ok(v.advice.includes("직접 확인해 주세요"));
 });
 
 test("AI 안전망: urgent·crisis 표시를 읽는다", () => {
