@@ -4,7 +4,7 @@ import { taskIcs, feedIcs } from "./ics.ts";
 import { summarize, type Daily } from "./report.ts";
 import { timeContextCheer, weekendDischargeWarning } from "./format.ts";
 import { searchGlossary, GLOSSARY } from "./glossary.ts";
-import { isEmergency, isCrisis, verifyAnswer, parseChatJson, chips, clipSentence, relatedBenefits, historyText, isBroadSupportQuestion, catalogSource, hasUnsourcedFact, benefitSourcesFor } from "./chat.ts";
+import { isEmergency, isCrisis, verifyAnswer, parseChatJson, chips, clipSentence, relatedBenefits, historyText, isBroadSupportQuestion, catalogSource, hasUnsourcedFact, benefitSourcesFor, repeatsSummary } from "./chat.ts";
 import { itemsFromText, maskIds } from "./extract.ts";
 import { phaseOf, seedTasks } from "./timeline.ts";
 import { identifyScannedPacketDocs } from "./packet.ts";
@@ -230,6 +230,16 @@ test("지원 제도 찾기: 어르신이 쓸 법한 오타·소리 나는 대로
   const t0 = performance.now();
   relatedBenefits("퇴원하고 집에 왔는데 아버지가 밥을 잘 못 드시고 걷는 것도 힘들어하세요 병원에 다시 가야 하는지 궁금하고 보험 서류도 챙겨야 하는데 뭐부터 해야 할지 모르겠어요 그리고 약도 많아서 헷갈려요 언제 어떤 약을 먹어야 하는지 알려주세요");
   assert.ok(performance.now() - t0 < 300, "오타 찾기가 너무 느려요");
+});
+
+test("같은 말 두 번 방지: summary의 문장과 거의 같은 advice는 뺀다", () => {
+  const summary = "일반적으로 목이 붓고 열이 37.4도 정도면 가벼운 감기일 수 있어요. 증상이 심해지거나 열이 더 오르면 병원에 가보시는 게 좋아요.";
+  assert.equal(repeatsSummary("증상이 심해지거나 열이 더 오르면 병원에 가보세요.", summary), true);
+  assert.equal(repeatsSummary("물을 자주 마시고 쉬세요.", summary), false);
+  const v = verifyAnswer({ summary, sourceQuote: "", advice: "증상이 심해지거나 열이 더 오르면 병원에 가보세요.", tier: "T2" }, [{ label: "x", text: "y" }]);
+  assert.equal(v.advice, "");
+  const w = verifyAnswer({ summary, sourceQuote: "", advice: "물을 자주 마시고 쉬세요.", tier: "T2" }, [{ label: "x", text: "y" }]);
+  assert.equal(w.advice, "물을 자주 마시고 쉬세요.");
 });
 
 test("답변 등급: 등급을 읽고, T4는 후속 버튼·의료진 질문을 비운다", () => {
