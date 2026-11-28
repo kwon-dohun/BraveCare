@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { taskIcs, feedIcs } from "./ics.ts";
 import { summarize, type Daily } from "./report.ts";
 import { timeContextCheer, weekendDischargeWarning } from "./format.ts";
-import { searchGlossary, GLOSSARY } from "./glossary.ts";
-import { isEmergency, isCrisis, verifyAnswer, parseChatJson, chips, clipSentence, relatedBenefits, historyText, isBroadSupportQuestion, catalogSource, hasUnsourcedFact, benefitSourcesFor, repeatsSummary } from "./chat.ts";
+import { searchGlossary, glossaryFor, GLOSSARY } from "./glossary.ts";
+import { buildChatPrompt, docText, isEmergency, isCrisis, verifyAnswer, parseChatJson, chips, clipSentence, relatedBenefits, historyText, isBroadSupportQuestion, catalogSource, hasUnsourcedFact, benefitSourcesFor, repeatsSummary } from "./chat.ts";
 import { itemsFromText, maskIds } from "./extract.ts";
 import { phaseOf, seedTasks } from "./timeline.ts";
 import { identifyScannedPacketDocs } from "./packet.ts";
@@ -525,4 +525,27 @@ test("의사용 질문: 할 일 말투를 질문 문장으로 바꾼다", async 
   assert.equal(askForm("회진 때 의사 선생님께 '샤워 언제부터 되나요?' 여쭤보기"), "샤워 언제부터 되나요?");
   assert.equal(askForm("샤워 언제부터 돼요"), "샤워 언제부터 돼요?");
   assert.equal(askForm("실밥 제거"), "실밥 제거");
+});
+
+test("용어 사전: 질문에 나온 용어만 보낸다", () => {
+  assert.equal(glossaryFor("오늘 날씨 어때?"), "");
+  assert.match(glossaryFor("비급여가 뭐야?"), /급여·비급여/);
+  assert.match(glossaryFor("실밥은 언제 빼요"), /실밥 제거/);
+  assert.ok(glossaryFor("산정 특례 알려줘").startsWith("산정특례"));
+});
+
+test("서류 원문: 확인한 서류는 질문이 그 서류를 가리킬 때만 넣는다", () => {
+  const med = { doc_type: "medication" as const, transcript: "원문본문", confirmed_at: "x", fields: { values: {}, meds: [{ name: "가나정", how: "1정씩 3회" }] } };
+  assert.ok(!docText(med, "병원비 얼마 나왔어?").includes("[원문]"));
+  assert.ok(docText(med, "이 약 언제 먹어?").includes("[원문]"));
+  assert.ok(docText({ ...med, confirmed_at: null }, "병원비 얼마").includes("[원문]")); // 확인 안 한 서류는 늘 원문
+  assert.ok(docText({ ...med, fields: null }, "병원비 얼마").includes("[원문]")); // 칸이 없으면 늘 원문
+});
+
+test("프롬프트: 자료에 없는 서류·제도 규칙은 뺀다", () => {
+  const all = buildChatPrompt(false);
+  const none = buildChatPrompt(false, [{ label: "씩씩케어 정보", text: "x" }]);
+  assert.ok(none.length < all.length * 0.75);
+  assert.ok(!none.includes("[지원 제도 목록]") && !none.includes("⏎") && none.includes("원칙"));
+  assert.ok(buildChatPrompt(false, [{ label: "지원 제도 정보(재난적의료비)", text: "x" }]).includes("[지원 제도 목록]"));
 });

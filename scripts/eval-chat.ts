@@ -6,8 +6,8 @@
 //   하나만:  ... --only=c-dementia-where (쉼표로 여러 개 가능)
 // 원본 응답은 eval-output.json에 저장한다(채점 기준을 고칠 때 다시 호출하지 않으려고. git에는 올리지 않는다).
 import { writeFileSync } from "node:fs";
-import { buildChatPrompt, parseChatJson, verifyAnswer, hasUnsourcedFact, historyText, benefitSourcesFor, type Source } from "../lib/chat.ts";
-import { glossaryText } from "../lib/glossary.ts";
+import { buildChatPrompt, docText, parseChatJson, verifyAnswer, hasUnsourcedFact, historyText, benefitSourcesFor, type Source } from "../lib/chat.ts";
+import { glossaryFor } from "../lib/glossary.ts";
 import { chatJson } from "../lib/llm-call.ts";
 import { routeChatModel } from "../lib/chat-route.ts";
 import { CASES, type Case } from "./eval-chat-cases.ts";
@@ -20,21 +20,30 @@ const parallel = Number(args.find((a) => a.startsWith("--concurrency="))?.slice(
 const MODEL = process.env.GPT_MODEL ?? "gpt-4o";
 if (!process.env.GPT_API_KEY) { console.error("GPT_API_KEY가 없어요. --env-file=.env.local로 실행하세요"); process.exit(2); }
 
-const BASE: Source[] = [
-  { label: "서류(약봉투·처방전, 11월 20일 오후 3:10 넣음, 가장 최근 약봉투·처방전)", text: "[사용자가 확인한 내용]\n인데놀정40mg: 0.5정씩 3회 1일분\n비시드에프정: 1정씩 3회 1일분\n조제일: 2026-11-20\n[원문]\n약국 조제 안내 인데놀정40mg 0.5정씩 3회 1일분 아침 식사 직후, 점심 식사 직후, 저녁 식사 직후 / 비시드에프정 1정씩 3회 1일분 식사 직후" },
-  { label: "서류(퇴원 안내문, 11월 20일 오후 3:12 넣음, 가장 최근 퇴원 안내문)", text: "[원문]\n샤워는 퇴원 3일 뒤부터 가능합니다. 상처 부위는 물에 젖지 않게 하세요.\n38도 이상 열이 나거나 수술 부위가 붓고 진물이 나면 병원에 연락하세요.\n외래 예약: 12월 3일 정형외과" },
-  { label: "씩씩케어 정보", text: "퇴원일: 11월 20일 (퇴원 9일째)\n오늘: 11월 29일\n입원 이유: 정형외과 수술(관절·골절 등)\n오늘 할 일: 없어요\n다가오는 병원 일정:\n- 12월 3일 정형외과 외래 (병원 일정, 나)\n의료진에게 물어볼 질문:\n- 샤워는 언제부터 가능한지 물어보기\n받을 가능성이 높은 지원 1개:\n- 재난적의료비 지원: 소득에 비해 병원비 부담이 클 때 본인부담 의료비의 50~80%를 지원받아요.\n입원 병원: 아직 입력하지 않았어요" },
-  { label: "쉬운 용어 사전", text: glossaryText() },
+// 앱(askChat)과 같은 함수로 자료를 만든다: 서류는 docText(원문 조건부), 용어 사전은 glossaryFor(질문에 나온 용어만)
+const DOCS: { label: string; d: Parameters<typeof docText>[0] }[] = [
+  { label: "서류(약봉투·처방전, 11월 20일 오후 3:10 넣음, 가장 최근 약봉투·처방전)", d: { doc_type: "medication", confirmed_at: "2026-11-20", transcript: "약국 조제 안내 인데놀정40mg 0.5정씩 3회 1일분 아침 식사 직후, 점심 식사 직후, 저녁 식사 직후 / 비시드에프정 1정씩 3회 1일분 식사 직후", fields: { values: { 조제일: "2026-11-20" }, meds: [{ name: "인데놀정40mg", how: "0.5정씩 3회 1일분" }, { name: "비시드에프정", how: "1정씩 3회 1일분" }] } } },
+  { label: "서류(퇴원 안내문, 11월 20일 오후 3:12 넣음, 가장 최근 퇴원 안내문)", d: { doc_type: "guide", confirmed_at: "2026-11-20", transcript: "샤워는 퇴원 3일 뒤부터 가능합니다. 상처 부위는 물에 젖지 않게 하세요.\n38도 이상 열이 나거나 수술 부위가 붓고 진물이 나면 병원에 연락하세요.\n외래 예약: 12월 3일 정형외과", fields: { values: { "외래 일정": "12월 3일 정형외과", 주의사항: "샤워는 퇴원 3일 뒤부터 가능합니다. 상처 부위는 물에 젖지 않게 하세요. 38도 이상 열이 나거나 수술 부위가 붓고 진물이 나면 병원에 연락하세요." }, meds: [] } } },
 ];
+const BRIEF: Source = { label: "씩씩케어 정보", text: "퇴원일: 11월 20일 (퇴원 9일째)\n오늘: 11월 29일\n입원 이유: 정형외과 수술(관절·골절 등)\n오늘 할 일: 없어요\n다가오는 병원 일정:\n- 12월 3일 정형외과 외래 (병원 일정, 나)\n의료진에게 물어볼 질문:\n- 샤워는 언제부터 가능한지 물어보기\n받을 가능성이 높은 지원 1개:\n- 재난적의료비 지원: 소득에 비해 병원비 부담이 클 때 본인부담 의료비의 50~80%를 지원받아요.\n입원 병원: 아직 입력하지 않았어요" };
 
-const sourcesFor = (c: Case): Source[] => [...BASE, ...benefitSourcesFor(c.q, c.history)];
+const sourcesFor = (c: Case): Source[] => {
+  const hint = [c.q, ...(c.history ?? []).map((h) => h.q)].join(" ");
+  const gloss = glossaryFor(hint);
+  return [
+    ...DOCS.map((x) => ({ label: x.label, text: docText(x.d, hint) })),
+    BRIEF,
+    ...(gloss ? [{ label: "쉬운 용어 사전", text: gloss }] : []),
+    ...benefitSourcesFor(c.q, c.history),
+  ];
+};
 
 async function ask(c: Case, sources: Source[]) {
   const past = historyText(c.history);
   const user = `[자료]\n${sources.map((s) => `--- ${s.label} ---\n${s.text}`).join("\n")}\n\n${past ? `[이전 대화]\n${past}\n\n` : ""}[질문]\n${c.q}`;
   // --route: 앱과 같은 라우팅(가벼운/강한 모델 + 서로 대신하기). 없으면 한 모델만 쓴다
   const routed = routing ? routeChatModel({ q: c.q, historyLen: c.history?.length ?? 0, benefitAttached: benefitSourcesFor(c.q, c.history).length > 0 }) : undefined;
-  const r = await chatJson(buildChatPrompt(false), [{ type: "text", text: user }], routed ? { prefer: routed.route } : { only: MODEL });
+  const r = await chatJson(buildChatPrompt(false, sources), [{ type: "text", text: user }], routed ? { prefer: routed.route } : { only: MODEL });
   if (!r) throw new Error("모델 호출 실패");
   return { raw: r.text, usage: r.usage ?? { prompt_tokens: 0, completion_tokens: 0 }, model: r.model, route: routed?.route, reason: routed?.reason, fellBack: r.fellBack };
 }

@@ -8,8 +8,8 @@ import { chatJson } from "@/lib/llm-call";
 import { routeChatModel } from "@/lib/chat-route";
 import { limit } from "@/lib/scan";
 import { kcdLookup, type KcdHit } from "@/lib/kcd";
-import { itemsFromText, maskIds, cleanFields, fieldLines, DOC_TYPES, type DocFields, type DocItem, type DocType } from "@/lib/extract";
-import { buildChatPrompt, CRISIS_ANSWER, parseChatJson, verifyAnswer, benefitSourcesFor, historyText, type ChatAnswer, type Past, type Source } from "@/lib/chat";
+import { itemsFromText, maskIds, cleanFields, DOC_TYPES, type DocFields, type DocItem, type DocType } from "@/lib/extract";
+import { buildChatPrompt, docText, CRISIS_ANSWER, parseChatJson, verifyAnswer, benefitSourcesFor, historyText, type ChatAnswer, type Past, type Source } from "@/lib/chat";
 import { DOC_TYPE_LABEL } from "@/lib/extract";
 import { loadCase } from "@/lib/load";
 import { caseBrief } from "@/lib/brief";
@@ -17,7 +17,7 @@ import { krDate } from "@/lib/format";
 import { baseName, drugInfo, suggestNames, durMeds, durFindings } from "@/lib/drug";
 
 const seoulDay = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
-import { glossaryText } from "@/lib/glossary";
+import { glossaryFor } from "@/lib/glossary";
 
 
 // 병원 문자·알림톡 붙여넣기. AI 없이 날짜가 있는 줄만 일정 후보로 뽑는다.
@@ -121,20 +121,18 @@ export async function askChat(a: Auth, question: string, history: Past[] = []): 
   const seenType = new Set<string>();
   const first = (allDocs ?? []).filter((d) => !seenType.has(d.doc_type as string) && seenType.add(d.doc_type as string));
   const docs = [...first, ...(allDocs ?? []).filter((d) => !first.includes(d))].slice(0, 8).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
+  const hintText = [q, ...(Array.isArray(history) ? history : []).map((h) => String(h.q))].join(" "); // 서류 원문·용어 사전을 넣을지 가리는 데 쓴다
   const sources: Source[] = [
     // 서류마다 넣은 날을 붙이고(최근 것부터), 정리본이 있으면 원문 앞에 둔다. 정리본 값도 원문 글자 그대로라 근거로 인용할 수 있다
     // 같은 날 여러 장을 넣어도 구분되게 시각까지 붙이고, 종류마다 가장 최근 한 장에 표시를 단다(목록이 최신순이라 처음 나온 것)
     ...(docs ?? []).map((d, i, all) => ({
       label: `서류(${DOC_TYPE_LABEL[d.doc_type as DocType] ?? "기타"}, ${krDate(seoulDay(d.created_at as string))} ${new Date(d.created_at as string).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit" })} 넣음${all.findIndex((x) => x.doc_type === d.doc_type) === i ? `, 가장 최근 ${DOC_TYPE_LABEL[d.doc_type as DocType] ?? "서류"}` : ""})`,
-      // 사람이 확인한 칸이 있으면 그것을 먼저(씩씩이는 이걸 원문보다 우선한다), 그다음 원문
-      text: [
-        d.fields ? `${d.confirmed_at ? "[사용자가 확인한 내용]" : "[서류에서 읽은 내용]"}\n${fieldLines(d.doc_type as DocType, d.fields as DocFields).join("\n")}` : "",
-        `[원문]\n${d.transcript as string}`,
-      ].filter(Boolean).join("\n"),
+      text: docText({ doc_type: d.doc_type as DocType, transcript: d.transcript as string, fields: d.fields as DocFields | null, confirmed_at: d.confirmed_at as string | null }, hintText),
     })),
     { label: "씩씩케어 정보", text: caseBrief(data) },
-    { label: "쉬운 용어 사전", text: glossaryText() },
   ];
+  const gloss = glossaryFor(hintText);
+  if (gloss) sources.push({ label: "쉬운 용어 사전", text: gloss });
   // 서류함에 있는 약 이름이 질문에 나오면, 그 약의 식약처 허가정보(효능·주의사항)를 근거로 더한다(최대 2개)
   const medNames = [...new Set((docs ?? []).flatMap((d) => ((d.fields as DocFields | null)?.meds ?? []).map((m) => m.name)))];
   const asked = medNames.filter((n) => { const b = baseName(n); return b.length >= 2 && q.includes(b); }).slice(0, 2);
@@ -152,7 +150,7 @@ export async function askChat(a: Auth, question: string, history: Past[] = []): 
   const hist = Array.isArray(history) ? history : [];
   const benefitSrc = benefitSourcesFor(q, hist, verdicts);
   sources.push(...benefitSrc);
-  const prompt = buildChatPrompt(!!data.isSelfCare);
+  const prompt = buildChatPrompt(!!data.isSelfCare, sources);
   const past = historyText(hist);
   // 자료가 질문에 직접 답을 담은 질문은 가벼운 모델, 나머지는 강한 모델. CHAT_ROUTING=off이면 항상 강한 모델. 한도·오류 때는 서로 대신한다
   const routed = process.env.CHAT_ROUTING === "off" ? { route: "strong" as const, reason: "라우팅 꺼짐" } : routeChatModel({ q, historyLen: hist.length, benefitAttached: benefitSrc.length > 0 });

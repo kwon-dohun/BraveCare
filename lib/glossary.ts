@@ -27,6 +27,12 @@ export const GLOSSARY: Term[] = [
 // 챗봇이 근거로 읽는 글자
 export const glossaryText = () => GLOSSARY.map((t) => `${t.word}: ${t.plain}`).join("\n");
 
+// 질문에 나온 용어만 챗봇 자료로 보낸다(매번 19개를 다 보내면 입력이 늘어난다). 용어의 한 부분("비급여", "발사")만 나와도 포함
+export function glossaryFor(text: string): string {
+  const t = text.replace(/\s+/g, "");
+  return GLOSSARY.filter((g) => g.word.split(/[·()\s]+/).some((p) => p.length >= 2 && t.includes(p))).map((g) => `${g.word}: ${g.plain}`).join("\n");
+}
+
 // 띄어쓰기·오타에 유연한 용어 검색 (예: "실손 24" -> "실손24", "산정 특례" -> "산정특례")
 export function searchGlossary(query: string, terms: Term[] = GLOSSARY): Term[] {
   const q = query.replace(/\s+/g, "").toLowerCase();
