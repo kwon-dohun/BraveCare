@@ -75,6 +75,7 @@ export function buildChatPrompt(isSelfCare = false): string {
 - sourceQuote에는 [자료]에 있는 문장을 한 글자도 바꾸지 않고 그대로 복사해. 근거가 될 문장이 없으면 빈 문자열.
 - "병원에 확인해 보세요" 같은 확인 권유는 advice에만 한 번 쓰고 summary에 되풀이하지 마.
 - 이모지와 특수 기호는 쓰지 마. 한국어 존댓말, 다정하게.
+- [지원 제도 목록] 맨 앞에 "※" 안내가 있으면 그 안내대로 사용자에게 먼저 되물어 봐. 되묻는 말을 summary로 하고, 목록은 아직 길게 풀어 쓰지 마.
 - [지원 제도 목록]이 있으면 지원을 넓게 물은 질문이야("의료비 지원 있어?" 같은). 목록에서 질문과 관련 있는 제도 2~4개의 이름과 한 줄 설명을 알려 주고, 내 조건 표시(가능성 높음·확인 필요·해당 어려움)를 같이 말해 줘. 마지막에 "제도 이름을 넣어 물어보면 조건과 신청처를 자세히 알려 드려요"라고 안내하고, followUps에 제도 이름이 들어간 짧은 후속 질문(예: "재난적의료비 지원이 뭐야?")을 2~3개 적어. 제도 이름은 목록에 있는 그대로 써. 넓게 묻는 질문이 아니면 followUps는 빈 배열.
 JSON만 출력해: {"summary": "답", "sourceQuote": "자료 원문 그대로 또는 빈 문자열", "advice": "다음에 할 일이나 누구에게 확인할지 한 문장 또는 빈 문자열", "suggestDoctorQuestion": "외래 때 물어볼 질문 한 줄 또는 빈 문자열", "followUps": [], "urgent": false, "crisis": false}
 - urgent·crisis는 사용자의 말을 뜻으로 읽고 정해. 맞춤법·띄어쓰기가 틀려도 뜻으로 판단해. 지금 환자에게 응급 상황(숨쉬기 힘듦, 의식 저하, 심한 출혈, 몸 한쪽 마비·말이 어눌함, 가슴 통증, 고열 등)이 생겼다는 말이면 urgent를 true, 스스로 목숨을 끊거나 해치려는 마음을 비친 말이면 crisis를 true로 해. 과거 이야기나 일반 질문("열이 나면 보통 어떻게 해?")이면 false.`;
@@ -152,12 +153,13 @@ export function relatedBenefits(q: string, verdicts: Record<string, string> = {}
 export const isBroadSupportQuestion = (q: string) => searchBenefits(q).kind === "category";
 
 // 분야 질문: 그 분야 제도의 이름·한 줄·내 조건 표시. 분야를 못 정했으면 전체(제도가 많아지면 이 집에 가능성 있는 것 위주로 줄인다)
-export function catalogSource(verdicts: Record<string, string>, ids: string[] = []): Source {
+export function catalogSource(verdicts: Record<string, string>, ids: string[] = [], note?: string): Source {
   const tag: Record<string, string> = { high: "가능성 높음", check: "확인 필요", no: "해당 어려움" };
   const list = ids.length ? benefitsOf(ids) : BENEFITS.length <= 80 ? BENEFITS : BENEFITS.filter((b) => verdicts[b.id] && verdicts[b.id] !== "no").slice(0, 40);
   return {
     label: "지원 제도 목록",
-    text: list.map((b) => `- ${b.name}: ${b.summary.split(/(?<=[.요])\s/)[0].slice(0, 70)}${verdicts[b.id] ? ` (내 조건: ${tag[verdicts[b.id]] ?? ""})` : ""}`).join("\n"),
+    text: (note ? `※ ${note}
+` : "") + list.map((b) => `- ${b.name}: ${b.summary.split(/(?<=[.요])\s/)[0].slice(0, 70)}${verdicts[b.id] ? ` (내 조건: ${tag[verdicts[b.id]] ?? ""})` : ""}`).join("\n"),
   };
 }
 

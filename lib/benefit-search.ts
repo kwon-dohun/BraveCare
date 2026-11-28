@@ -3,7 +3,7 @@
 // 단계(앞 단계에서 찾으면 뒤 단계는 보지 않는다): 1 exact 별칭 → 2 phrase(일상어) → 3 자모 오타 → 분야 질문 → 해당 없음.
 // 확신이 없으면 엉뚱한 제도를 붙이지 않고 분야 목록으로 물러난다.
 import { BENEFITS, type Benefit } from "./benefits.ts";
-import { ALIASES, AREAS } from "./benefit-aliases.ts";
+import { ALIASES, AREAS, VAGUE } from "./benefit-aliases.ts";
 
 // 검색용으로 글자·숫자만 남기고 소문자로 통일(띄어쓰기·기호·대소문자 무시)
 export const compact = (s: string) => s.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
@@ -51,7 +51,9 @@ function fuzzyHas(qn: string, have: Set<string>, memo: Map<string, string[]>, al
       const piece = qn.slice(i, i + len);
       let pj = memo.get(piece);
       if (!pj) memo.set(piece, (pj = jamo(piece)));
-      if (within(pj, aliasJamo, tol) || (alias.length >= 5 && within(Array.from(piece), Array.from(alias), 1))) return true;
+      // 글자가 하나 빠진 것("재난의료비")은 허용하지만 글자 하나를 다른 글자로 바꾼 것은 오타로 보지 않는다(지역 이름이 한 글자 다른 제도끼리 섞이지 않게)
+      const dropped = alias.length >= 5 && len === alias.length - 1 && Array.from(alias).some((_, k) => k >= 1 && k <= alias.length - 2 && alias.slice(0, k) + alias.slice(k + 1) === piece); // 맨 앞·맨 뒤 글자가 빠진 것은 제외("제주통합돌봄"에서 "제"가 빠지면 "광주통합돌봄"의 끝과 같아진다)
+      if (within(pj, aliasJamo, tol) || dropped) return true;
     }
   return false;
 }
@@ -62,6 +64,7 @@ export interface SearchResult {
   kind: "specific" | "category" | "none";
   ids: string[]; // specific: 찾은 제도(최대 2). category: 분야에 속한 제도(최대 25), 분야를 못 정했으면 빈 배열
   areas: string[];
+  note?: string; // 어느 제도인지 정할 수 없을 때 씩씩이가 먼저 되물을 말
 }
 
 const byId = new Map(BENEFITS.map((b) => [b.id, b]));
@@ -84,6 +87,11 @@ export function searchBenefits(q: string, verdicts: Record<string, string> = {})
   if (!hits.length) hits = live.filter((e) => e.exactJ.some(([x, j]) => x.length >= 4 && fuzzyHas(qn, have, memo, x, j))).map((e) => e.id);
   if (hits.length) return { kind: "specific", ids: rank(hits).slice(0, 2), areas: [] };
 
+  const vague = VAGUE.filter((v) => qn.includes(v.phrase));
+  if (vague.length) {
+    const areas = [...new Set(vague.flatMap((v) => v.areas))];
+    return { kind: "category", ids: rank(entries.filter((e) => e.areas.some((x) => areas.includes(x))).map((e) => e.id)).slice(0, 25), areas, note: vague.map((v) => v.note).filter(Boolean).join(" ") || undefined };
+  }
   const areas = AREAS.filter((a) => a.triggers.some((t) => qn.includes(t))).map((a) => a.id);
   if (SUPPORT_INTENT.test(qn)) {
     const ids = areas.length ? entries.filter((e) => e.areas.some((x) => areas.includes(x))).map((e) => e.id) : [];

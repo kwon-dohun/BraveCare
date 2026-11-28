@@ -26,7 +26,7 @@ export const ALIASES: Record<string, AliasEntry> = {
   ltc_grade: { exact: ["노인장기요양", "장기요양", "장기요양등급", "요양등급", "장기요양보험", "요양보험"], phrase: ["요양등급 받", "요양보호사 신청", "주야간보호", "복지용구"], areas: ["care_visit"] },
   integrated_care: { exact: ["퇴원환자연계", "퇴원환자통합돌봄", "퇴원연계통합돌봄", "퇴원환자연계서비스"], areas: ["integrated", "care_visit"] },
   nhis_cap: { exact: ["본인부담상한제", "상한제환급", "본인부담금환급", "본인부담상한액"], phrase: ["낸 병원비 돌려받", "건강보험 환급"], areas: ["medical_cost", "tax_insurance"] },
-  private_insurance: { exact: ["민간보험청구", "실손보험", "실손보험청구", "실손청구", "보험금청구", "진단비청구", "간병보험", "실손의료보험"], phrase: ["보험사 청구", "보험금 받"], not: ["실손24"], areas: ["tax_insurance", "medical_cost"] },
+  private_insurance: { exact: ["민간보험청구", "실손보험", "실손보험청구", "실손청구", "보험금청구", "진단비청구", "실손의료보험"], phrase: ["보험사 청구", "보험금 받"], not: ["실손24"], areas: ["tax_insurance", "medical_cost"] },
   family_care_leave: { exact: ["가족돌봄휴가", "가족돌봄휴직", "가족돌봄휴가휴직", "돌봄휴가", "돌봄휴직", "간병휴직", "간병휴가"], phrase: ["회사 쉬고 간병", "휴가 내고 돌봐", "간병 휴가", "간병 휴직"], areas: ["income"] },
   idolbom: { exact: ["아이돌봄서비스", "아이돌봄", "아이돌보미", "돌보미서비스"], phrase: ["아이 맡길", "아이 봐줄", "자녀 돌봄"], areas: ["care_visit"] },
   sickness_benefit: { exact: ["상병수당", "상병수당시범사업"], phrase: ["아파서 일을 못", "일 못 하면 생계비", "아파서 쉬는 동안"], areas: ["income"] },
@@ -34,17 +34,17 @@ export const ALIASES: Record<string, AliasEntry> = {
   catastrophic_medical: { exact: ["재난적의료비", "재난적의료비지원", "재난의료비"], phrase: ["병원비 너무 많이 나", "큰 병원비 지원", "병원비 폭탄", "병원비 감당"], areas: ["medical_cost"] },
   emergency_medical: { exact: ["긴급복지", "긴급복지의료지원", "긴급의료지원", "긴급복지지원"], phrase: ["갑자기 병원비", "병원비 낼 돈이 없"], areas: ["medical_cost"] },
   special_calc: { exact: ["산정특례", "중증질환산정특례", "중증산정특례", "암산정특례", "희귀난치산정특례"], phrase: ["중증 등록"], areas: ["medical_cost"] },
-  cancer_cost: { exact: ["암환자의료비", "암환자의료비지원", "암환자지원", "암의료비"], phrase: ["암 치료비 지원", "암 환자 병원비"], areas: ["medical_cost"] },
+  cancer_cost: { exact: ["암환자의료비", "암환자의료비지원", "암의료비"], phrase: ["암 치료비 지원", "암 환자 병원비"], areas: ["medical_cost"] },
   nursing_integrated: { exact: ["간호간병통합서비스", "간호간병통합병동", "간병통합서비스", "간호통합병동", "간호간병통합"], phrase: ["간병인 없이 입원", "보호자 없이 입원"], areas: ["care_visit"] },
   disabled_cert_tax: { exact: ["연말정산장애인공제", "장애인증명서", "장애인공제", "중증환자공제", "장애인추가공제"], areas: ["tax_insurance"] },
   seoul_escort: { exact: ["서울건강동행", "건강동행", "서울병원안심동행", "서울병원동행"], phrase: ["서울 병원 같이 가"], areas: ["escort", "care_visit"] },
   senior_short_care: { exact: ["노인맞춤돌봄", "퇴원환자단기집중서비스", "노인맞춤돌봄단기집중", "단기집중서비스"], phrase: ["퇴원한 어르신 한 달 돌봄"], areas: ["care_visit"] },
-  seoul_sos: { exact: ["돌봄sos", "서울돌봄sos", "서울형통합돌봄", "서울통합돌봄", "에스오에스돌봄", "돌봄에스오에스", "서울돌봄"], areas: ["integrated", "care_visit"] },
+  seoul_sos: { exact: ["돌봄sos", "서울돌봄sos", "서울형통합돌봄", "서울통합돌봄", "에스오에스돌봄", "돌봄에스오에스"], areas: ["integrated", "care_visit"] },
   gyeonggi_care: { exact: ["경기누구나돌봄", "누구나돌봄", "경기돌봄", "경기통합돌봄", "경기도돌봄", "경기도누구나돌봄", "경기도통합돌봄"], areas: ["integrated", "care_visit"] },
-  gwangju_care: { exact: ["광주다움통합돌봄", "광주다움", "광주통합돌봄", "광주돌봄"], areas: ["integrated", "care_visit"] },
+  gwangju_care: { exact: ["광주다움통합돌봄", "광주다움"], areas: ["integrated", "care_visit"] },
   daily_care: { exact: ["일상돌봄서비스", "일상돌봄", "청중장년돌봄"], phrase: ["젊은 사람 돌봄", "65세 미만 돌봄"], areas: ["care_visit"] },
   home_care_visit: { exact: ["가사간병방문지원", "가사간병", "가사간병서비스", "가사간병지원"], phrase: ["중증질환자 요양보호사", "저소득 간병 방문"], areas: ["care_visit"] },
-  visit_health: { exact: ["방문건강관리", "보건소방문건강관리", "보건소방문", "방문간호"], phrase: ["보건소 간호사가 집에"], areas: ["care_visit"] },
+  visit_health: { exact: ["방문건강관리", "보건소방문건강관리", "보건소방문"], phrase: ["보건소 간호사가 집에"], areas: ["care_visit"] },
   home_visit_doctor: { exact: ["방문진료", "일차의료방문진료", "왕진", "재택진료", "방문진료시범사업"], phrase: ["의사가 집으로 와", "집으로 의사", "의사 선생님이 집", "집에서 진료"], areas: ["care_visit"] },
   assistive_rental: { exact: ["휠체어대여", "보행기대여", "보조기기대여", "공유누리", "휠체어보행기대여"], phrase: ["휠체어 빌", "보행기 빌", "지팡이 빌", "워커 빌", "휠체어 무료", "보행기 무료", "보행보조기"], areas: ["device"] },
   mobility_taxi: { exact: ["장애인콜택시", "콜택시", "장애인택시", "휠체어택시", "교통약자콜택시"], phrase: ["휠체어 탄 채로 택시", "콜택시 타"], areas: ["escort"] },
@@ -70,6 +70,14 @@ export const ALIASES: Record<string, AliasEntry> = {
   andong_visit_care: { exact: ["안동시틈새방문요양", "안동틈새방문요양", "틈새방문요양", "안동방문요양", "안동돌봄"], areas: ["care_visit"] },
   chungbuk_medical_loan: { exact: ["충북의료비후불제", "의료비후불제", "의료비융자", "충북후불제", "후불제의료비", "의료비후불"], areas: ["medical_cost"] },
 };
+
+// 지역 이름은 있는데 어느 제도인지 정할 수 없는 말: 제도 하나로 확정하지 않고 분야 목록으로 보내며, note가 있으면 씩씩이가 먼저 되묻는다.
+// 어떤 제도의 exact와 같으면 안 된다(검사기가 막는다).
+export const VAGUE: { phrase: string; areas: string[]; note?: string }[] = [
+  { phrase: "서울돌봄", areas: ["integrated", "care_visit", "escort"], note: "서울에는 돌봄SOS, 퇴원 후 일상회복서비스, 건강동행이 있어요. 어떤 도움이 필요한지(집으로 오는 돌봄, 병원 동행 등) 먼저 되물어 주세요." },
+  { phrase: "광주돌봄", areas: ["integrated", "care_visit"], note: "광주광역시인지 경기도 광주시인지 먼저 되물어 주세요." },
+  { phrase: "광주통합돌봄", areas: ["integrated", "care_visit"], note: "광주광역시인지 경기도 광주시인지 먼저 되물어 주세요." },
+];
 
 // 검사기가 보고하는 "별칭이 용어 사전 낱말의 일부인 경우" 중 의도한 것(뜻이 같은 말의 줄임). 새로 생기면 이유를 적어 여기에 올린다
 export const APPROVED_GLOSSARY_OVERLAPS: { alias: string; term: string; why: string }[] = [

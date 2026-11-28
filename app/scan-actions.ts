@@ -150,7 +150,7 @@ export async function askChat(a: Auth, question: string, history: Past[] = []): 
   const verdicts = Object.fromEntries(data.results.map((r) => [r.benefit.id, r.verdict]));
   const found = searchBenefits(q, verdicts);
   if (found.kind === "specific") for (const b of benefitsOf(found.ids)) sources.push(benefitSource(b));
-  else if (found.kind === "category") sources.push(catalogSource(verdicts, found.ids));
+  else if (found.kind === "category") sources.push(catalogSource(verdicts, found.ids, found.note));
   const prompt = buildChatPrompt(!!data.isSelfCare);
   const past = historyText(Array.isArray(history) ? history : []);
   const raw = await askJson(prompt, [{ type: "text", text: `[자료]\n${sources.map((s) => `--- ${s.label} ---\n${s.text}`).join("\n")}\n\n${past ? `[이전 대화]\n${past}\n\n` : ""}[질문]\n${q}` }]);

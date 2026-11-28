@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BENEFITS } from "./benefits.ts";
 import { GLOSSARY } from "./glossary.ts";
-import { ALIASES, AREAS, APPROVED_GLOSSARY_OVERLAPS } from "./benefit-aliases.ts";
+import { ALIASES, AREAS, VAGUE, APPROVED_GLOSSARY_OVERLAPS } from "./benefit-aliases.ts";
 import { GOLDEN } from "./search-golden.ts";
 import { compact, searchBenefits } from "./benefit-search.ts";
 
@@ -51,6 +51,20 @@ test("검사: 별칭이 용어 사전 낱말의 일부(더 짧은 말)면 승인
   }
   const approved = APPROVED_GLOSSARY_OVERLAPS.map((o) => `${o.alias}|${compact(o.term)}`);
   assert.deepEqual([...new Set(found)].sort(), approved.sort(), "승인 목록과 실제 겹침이 달라요");
+});
+
+test("검사: 모든 별칭을 그대로 물으면 자기 제도만 찾는다(오타 허용이 다른 제도와 섞이지 않는다)", () => {
+  for (const { id, x } of all) {
+    const q = x.replace(/[ㄱ-ㅎ]/g, "");
+    const r = searchBenefits(q);
+    assert.ok(r.kind === "specific" && r.ids.includes(id), `${id}의 "${x}" -> ${r.kind} ${r.ids.join(",")}`);
+    assert.ok(r.ids.every((o) => o === id), `${id}의 "${x}"가 다른 제도도 찾아요: ${r.ids.join(",")}`);
+  }
+});
+
+test("검사: 되묻기용 지역 말은 어떤 제도의 exact와 같거나 거기에 포함되지 않는다", () => {
+  for (const v of VAGUE) for (const { id, x, kind } of all) if (kind === "exact") assert.ok(x !== v.phrase, `${id}의 exact "${x}"가 VAGUE "${v.phrase}"와 같아요(제도로 확정하든 되묻든 하나만)`);
+  assert.ok(searchBenefits("광주 돌봄").note);
 });
 
 // ---- 골든 질문: 정답이 정해진 질문 모두 ----
