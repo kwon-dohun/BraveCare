@@ -217,6 +217,29 @@ test("응급·위기 말: 말을 바꿔 써도 잡고, 평소 질문은 잡지 �
   for (const q of safe) assert.ok(!isEmergency(q) && !isCrisis(q), `평소 질문인데 잡혔어요: ${q}`);
 });
 
+test("지원 제도 찾기: 어르신이 쓸 법한 오타·소리 나는 대로 쓴 말도 찾고, 평소 질문은 오탐하지 않는다", () => {
+  const typo: [string, string][] = [
+    ["제난적의료비 조건이 뭐야", "재난적의료비"], ["재난적 의료비 조건", "재난적의료비"], ["재난의료비 신청", "재난적의료비"], ["산정특래 신청", "산정특례"],
+    ["상병수땅 받을수있어", "상병수당"], ["장기요양신청하고시퍼", "장기요양"], ["건강동행이머야", "건강동행"], ["돌봄sos 알려줘", "돌봄SOS"], ["본인부담상한재 환급", "상한제"],
+    ["긴급복지의료지언", "긴급복지"], ["가족돌봄휴갸 쓸수있어", "가족돌봄휴가"], ["일상회복써비스 신청", "일상회복서비스"], ["실손보험 청귀", "민간보험"],
+  ];
+  for (const [q, name] of typo) assert.ok(relatedBenefits(q).some((b) => b.name.includes(name)), `${q} -> ${name}`);
+  for (const q of ["오늘 뭐부터 하면 돼?", "샤워는 언제부터 돼?", "이 약 언제 먹어?", "다음 병원 일정은 언제야?", "실손24가 뭐야?", "열이 나면 어떻게 해?", "식사는 뭘 먹어야 해?", "상처 소독은 어떻게 해?",
+    "진단서에 적힌 질병명과 코드가 뭐야?", "재활 치료는 언제부터 해요", "보호자가 너무 힘들어요", "퇴원 후 집에서 낙상 예방은 어떻게 해요"])
+    assert.equal(relatedBenefits(q).length, 0, `평소 질문인데 제도가 붙었어요: ${q}`);
+  const t0 = performance.now();
+  relatedBenefits("퇴원하고 집에 왔는데 아버지가 밥을 잘 못 드시고 걷는 것도 힘들어하세요 병원에 다시 가야 하는지 궁금하고 보험 서류도 챙겨야 하는데 뭐부터 해야 할지 모르겠어요 그리고 약도 많아서 헷갈려요 언제 어떤 약을 먹어야 하는지 알려주세요");
+  assert.ok(performance.now() - t0 < 300, "오타 찾기가 너무 느려요");
+});
+
+test("AI 안전망: urgent·crisis 표시를 읽는다", () => {
+  const a = parseChatJson('{"summary":"x","sourceQuote":"","advice":"","urgent":true,"crisis":false}');
+  assert.equal(a.urgent, true);
+  assert.equal(a.crisis, false);
+  assert.equal(parseChatJson('{"summary":"x","urgent":"true"}').urgent, false); // true일 때만
+  assert.equal(verifyAnswer(a, [{ label: "x", text: "y" }]).urgent, true);
+});
+
 test("지원 제도 찾기: 줄임말·띄어쓰기 변형은 제도를 찾고, 분야만 묻는 말은 목록으로 간다", () => {
   const specific: [string, string][] = [
     ["산정특례가 뭐야?", "산정특례"], ["상병수당 받을 수 있어?", "상병수당"], ["장기요양 신청하고 싶어", "장기요양"],

@@ -10,6 +10,8 @@ export interface ChatAnswer {
   advice: string;
   source?: string;
   suggestDoctorQuestion?: string;
+  urgent?: boolean; // AI가 뜻으로 읽고 응급이라 본 것(코드 감지가 놓친 말을 잡는 안전망)
+  crisis?: boolean; // 스스로 해치려는 마음을 비춘 말
   followUps?: string[]; // 넓게 물었을 때 눌러서 이어 묻는 구체적인 질문(제도 이름이 들어 있다)
   unverified?: boolean; // 자료를 인용했다고 했는데 그 문장이 자료에 없을 때
 }
@@ -73,7 +75,8 @@ export function buildChatPrompt(isSelfCare = false): string {
 - "병원에 확인해 보세요" 같은 확인 권유는 advice에만 한 번 쓰고 summary에 되풀이하지 마.
 - 이모지와 특수 기호는 쓰지 마. 한국어 존댓말, 다정하게.
 - [지원 제도 목록]이 있으면 지원을 넓게 물은 질문이야("의료비 지원 있어?" 같은). 목록에서 질문과 관련 있는 제도 2~4개의 이름과 한 줄 설명을 알려 주고, 내 조건 표시(가능성 높음·확인 필요·해당 어려움)를 같이 말해 줘. 마지막에 "제도 이름을 넣어 물어보면 조건과 신청처를 자세히 알려 드려요"라고 안내하고, followUps에 제도 이름이 들어간 짧은 후속 질문(예: "재난적의료비 지원이 뭐야?")을 2~3개 적어. 제도 이름은 목록에 있는 그대로 써. 넓게 묻는 질문이 아니면 followUps는 빈 배열.
-JSON만 출력해: {"summary": "답", "sourceQuote": "자료 원문 그대로 또는 빈 문자열", "advice": "다음에 할 일이나 누구에게 확인할지 한 문장 또는 빈 문자열", "suggestDoctorQuestion": "외래 때 물어볼 질문 한 줄 또는 빈 문자열", "followUps": []}`;
+JSON만 출력해: {"summary": "답", "sourceQuote": "자료 원문 그대로 또는 빈 문자열", "advice": "다음에 할 일이나 누구에게 확인할지 한 문장 또는 빈 문자열", "suggestDoctorQuestion": "외래 때 물어볼 질문 한 줄 또는 빈 문자열", "followUps": [], "urgent": false, "crisis": false}
+- urgent·crisis는 사용자의 말을 뜻으로 읽고 정해. 맞춤법·띄어쓰기가 틀려도 뜻으로 판단해. 지금 환자에게 응급 상황(숨쉬기 힘듦, 의식 저하, 심한 출혈, 몸 한쪽 마비·말이 어눌함, 가슴 통증, 고열 등)이 생겼다는 말이면 urgent를 true, 스스로 목숨을 끊거나 해치려는 마음을 비친 말이면 crisis를 true로 해. 과거 이야기나 일반 질문("열이 나면 보통 어떻게 해?")이면 false.`;
 }
 
 
@@ -96,6 +99,7 @@ export function parseChatJson(raw: string): ChatAnswer {
       advice: s(j.advice),
       suggestDoctorQuestion: s(j.suggestDoctorQuestion) || undefined,
       followUps: Array.isArray(j.followUps) ? j.followUps.map((f: unknown) => s(f, 40)).filter(Boolean).slice(0, 3) : undefined,
+      urgent: j.urgent === true, crisis: j.crisis === true,
     };
   } catch {
     return { summary: "", sourceQuote: "", advice: "" };
@@ -134,6 +138,7 @@ export function verifyAnswer(a: ChatAnswer, sources: Source[] | string[]): ChatA
     suggestDoctorQuestion: a.suggestDoctorQuestion,
     // 눌렀을 때 답할 수 있는 질문만 남긴다: 제도 이름이 들어 있어서 상세 정보가 붙는 것
     followUps: [...new Set(a.followUps ?? [])].filter((f) => relatedBenefits(f).length > 0).slice(0, 3),
+    urgent: a.urgent, crisis: a.crisis,
     unverified: !!q && !hit && !notFound,
   };
 }
@@ -145,9 +150,46 @@ const GENERIC = new Set(["지원", "신청", "사업", "서비스", "제도", "�
 const nameKeys = (name: string) =>
   name.replace(/[()]/g, " ").split(/[\s·]+/).flatMap((w) => [w, ...[2, 3, 4].map((n) => w.slice(n))])
     .filter((k) => (k.length >= 3 || k === "실손") && ![...GENERIC].some((g) => g.includes(k))); // 분야 낱말의 일부("합돌봄")도 제도 이름으로 치지 않는다
+// 한글을 자모(초성·중성·종성)로 쪼갠다. "제난적"과 "재난적"은 글자로는 다르지만 자모로는 모음 하나 차이다
+const jamo = (s: string) =>
+  Array.from(s).flatMap((ch) => {
+    const c = ch.charCodeAt(0) - 0xac00;
+    if (c < 0 || c > 11171) return [ch];
+    const jong = c % 28;
+    return [String.fromCharCode(0x1100 + Math.floor(c / 588)), String.fromCharCode(0x1161 + Math.floor((c % 588) / 28)), ...(jong ? [String.fromCharCode(0x11a7 + jong)] : [])];
+  });
+// 편집 거리(max를 넘으면 일찍 멈춘다)
+function within(a: string[], b: string[], max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (Math.min(...cur) > max) return false;
+    prev = cur;
+  }
+  return prev[b.length] <= max;
+}
+// 오타로 본다: 4글자 이상 이름에서 자모 하나가 다르거나, 5글자 이상에서 글자 하나가 빠지거나 다르면. 7글자 이상은 자모 둘까지
+function fuzzyHas(qn: string, key: string): boolean {
+  // 분야 낱말을 빼고 남은 말이 3글자 이상일 때만 오타를 본다("회통합돌봄"처럼 분야 낱말이 대부분인 조각은 제외)
+  if (key.length < 4 || [...GENERIC].sort((a, b) => b.length - a.length).reduce((k, g) => k.split(g).join(""), key).length < 3) return false;
+  key = key.toLowerCase();
+  const kj = jamo(key), tol = key.length >= 7 ? 2 : 1;
+  for (let len = key.length - 1; len <= key.length + 1; len++)
+    for (let i = 0; i + len <= qn.length; i++) {
+      const piece = qn.slice(i, i + len);
+      if (within(jamo(piece), kj, tol) || (key.length >= 5 && within(Array.from(piece), Array.from(key), 1))) return true;
+    }
+  return false;
+}
 export function relatedBenefits(q: string, list: Benefit[] = BENEFITS): Benefit[] {
-  const qn = q.replace(/\s/g, "");
-  return list.filter((b) => nameKeys(b.name).some((k) => qn.includes(k))).slice(0, 2);
+  const qn = q.replace(/\s/g, "").replace(/실손24/g, "").toLowerCase(); // 실손24는 용어 사전 말이라 실손보험 청구 제도로 보지 않는다
+  const exact = list.filter((b) => nameKeys(b.name).some((k) => qn.includes(k.toLowerCase())));
+  if (exact.length >= 2) return exact.slice(0, 2);
+  // 정확히 맞는 제도가 모자랄 때만 오타를 본다(대부분의 질문은 여기까지 오지 않는다)
+  const near = list.filter((b) => !exact.includes(b) && nameKeys(b.name).some((k) => fuzzyHas(qn, k)));
+  return [...exact, ...near].slice(0, 2);
 }
 
 // 제도 이름 없이 넓게 묻는 지원 질문("의료비 지원 있어?"): 전체 제도 이름과 한 줄 설명, 내 조건 표시를 자료로 준다
