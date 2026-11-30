@@ -17,7 +17,7 @@ const smoke = args.includes("--smoke");
 const routing = args.includes("--route");
 const only = args.find((a) => a.startsWith("--only="))?.slice(7);
 const parallel = Number(args.find((a) => a.startsWith("--concurrency="))?.slice(14) ?? 4);
-const MODEL = process.env.GPT_MODEL ?? "gpt-4o";
+const MODEL = process.env.GPT_MODEL ?? "gpt-6-luna";
 if (!process.env.GPT_API_KEY) { console.error("GPT_API_KEY가 없어요. --env-file=.env.local로 실행하세요"); process.exit(2); }
 
 // 앱(askChat)과 같은 함수로 자료를 만든다: 서류는 docText(원문 조건부), 용어 사전은 glossaryFor(질문에 나온 용어만)

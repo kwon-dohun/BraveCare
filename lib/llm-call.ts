@@ -3,8 +3,9 @@
 // 서버 전용 파일(server-only)이 아니라서 평가 스크립트도 같은 호출을 쓴다. 키·질문 내용은 로그에 남기지 않는다.
 export type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "high" } };
 
-export const strongModel = () => process.env.GPT_MODEL ?? "gpt-4o"; // 이 모델이 계정에서 안 되면 .env.local에 GPT_MODEL로 바꾼다
-export const lightModel = () => process.env.GPT_LIGHT_MODEL ?? "gpt-4.1-mini";
+// gpt-4o·4.1 계열은 2027-01-14 API 종료. luna는 93문항 평가 93/93 통과(2026-12-01)라 둘 다 luna로 둔다
+export const strongModel = () => process.env.GPT_MODEL ?? "gpt-6-luna"; // 이 모델이 계정에서 안 되면 .env.local에 GPT_MODEL로 바꾼다
+export const lightModel = () => process.env.GPT_LIGHT_MODEL ?? "gpt-6-luna";
 const ATTEMPT_MS = 25_000; // 두 번 시도해도 서버 제한(60초) 안에 끝나게
 
 export interface LlmResult { text: string; model: string; fellBack: boolean; usage?: { prompt_tokens: number; completion_tokens: number; prompt_tokens_details?: { cached_tokens?: number } } }
@@ -14,7 +15,7 @@ export async function chatJson(system: string, user: Part[], opts: { prefer?: "s
   const key = opts.key ?? process.env.GPT_API_KEY;
   const first = opts.only ?? (opts.prefer === "light" ? lightModel() : strongModel());
   const second = opts.only ? undefined : opts.prefer === "light" ? strongModel() : lightModel();
-  const order = [first, ...(second && second !== first ? [second] : [])];
+  const order = [first, ...(second ? [second] : [])]; // 두 모델이 같아도 한 번 더 시도한다(일시 오류 대비)
   for (let i = 0; i < order.length; i++) {
     try {
       const res = await fetch("https://api.openai.com/v1/chat/completions", {

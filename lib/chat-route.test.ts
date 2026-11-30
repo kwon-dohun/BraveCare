@@ -32,6 +32,9 @@ test("라우팅: 앞 대화가 길게 이어졌거나 애매하면 강한 모델
 });
 
 // ---- 모델 호출: 한도·오류면 서로 대신한다 ----
+// 기본값(둘 다 luna)과 상관없이 대신하기 동작을 보려고 서로 다른 모델로 고정한다
+process.env.GPT_MODEL = "gpt-4o";
+process.env.GPT_LIGHT_MODEL = "gpt-4.1-mini";
 const realFetch = globalThis.fetch;
 const fakeFetch = (responses: { status: number }[], seen: string[]) => (async (_url: unknown, init: { body: string }) => {
   seen.push(JSON.parse(init.body).model);
@@ -57,6 +60,16 @@ test("모델 호출: 가벼운 모델이 먼저일 때도 반대로 대신하고
     assert.equal(await chatJson("s", [{ type: "text", text: "q" }], { prefer: "light", key: "k" }), null);
     assert.deepEqual(seen, ["gpt-4.1-mini", "gpt-4o"]);
   } finally { globalThis.fetch = realFetch; }
+});
+
+test("모델 호출: 두 모델이 같아도 오류면 같은 모델로 한 번 더 시도한다", async () => {
+  const seen: string[] = [];
+  globalThis.fetch = fakeFetch([{ status: 500 }, { status: 200 }], seen);
+  process.env.GPT_LIGHT_MODEL = "gpt-4o";
+  try {
+    assert.equal((await chatJson("s", [{ type: "text", text: "q" }], { prefer: "strong", key: "k" }))?.fellBack, true);
+    assert.deepEqual(seen, ["gpt-4o", "gpt-4o"]);
+  } finally { globalThis.fetch = realFetch; process.env.GPT_LIGHT_MODEL = "gpt-4.1-mini"; }
 });
 
 test("모델 호출: 키가 틀리면(401) 다른 모델로 넘어가지 않고, only는 대신하지 않는다", async () => {
