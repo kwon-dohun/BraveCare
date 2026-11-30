@@ -52,7 +52,7 @@ function fuzzyHas(qn: string, have: Set<string>, memo: Map<string, string[]>, al
       let pj = memo.get(piece);
       if (!pj) memo.set(piece, (pj = jamo(piece)));
       // 글자가 하나 빠진 것("재난의료비")은 허용하지만 글자 하나를 다른 글자로 바꾼 것은 오타로 보지 않는다(지역 이름이 한 글자 다른 제도끼리 섞이지 않게)
-      const dropped = alias.length >= 5 && len === alias.length - 1 && Array.from(alias).some((_, k) => k >= 1 && k <= alias.length - 2 && alias.slice(0, k) + alias.slice(k + 1) === piece); // 맨 앞·맨 뒤 글자가 빠진 것은 제외("제주통합돌봄"에서 "제"가 빠지면 "광주통합돌봄"의 끝과 같아진다)
+      const dropped = alias.length >= 5 && len === alias.length - 1 && Array.from(alias).some((_, k) => k >= 2 && k <= alias.length - 2 && alias.slice(0, k) + alias.slice(k + 1) === piece); // 맨 앞·둘째·맨 뒤 글자가 빠진 것은 제외(둘째 글자: "서울통합돌봄"에서 "울"이 빠진 "서통합돌봄"은 "인천에서 통합돌봄"의 끝과 같아진다. "제주통합돌봄"에서 "제"가 빠지면 "광주통합돌봄"의 끝과 같아진다)
       if (within(pj, aliasJamo, tol) || dropped) return true;
     }
   return false;
