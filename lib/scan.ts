@@ -1,16 +1,21 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
-import { db, resolve, logEvent, type Auth } from "@/lib/db";
+import { db, resolve, type Auth } from "@/lib/db";
 import { todaySeoul } from "@/lib/load";
 import { streamJson, hasModel } from "@/lib/openai";
 import { EXTRACT_PROMPT, progressOf, type ScanProgress, parseModelJson, verifyItems, toDocItems, maskIds, validateTranscript, verifyFields, type DocFields, type DocItem, type DocType } from "@/lib/extract";
 
-// 비용 방어: 케이스당 하루 횟수 제한
-export async function limit(caseId: string, event: string, max: number, msg: string) {
+// 비용 방어: 케이스당 하루 횟수 제한 + 전체 합계 상한(케이스를 계속 새로 만들어 케이스별 한도를 피하는 것을 막는다).
+// 먼저 기록하고 세는 방식이라 동시에 보내도 max를 넘겨 통과하지 못하고, 넘으면 방금 기록을 지운다.
+export async function limit(caseId: string, event: string, max: number, msg: string, globalMax: number) {
   const since = new Date(Date.now() - 86_400_000).toISOString();
-  const { count } = await db.from("events").select("id", { count: "exact", head: true }).eq("case_id", caseId).eq("name", event).gte("created_at", since);
-  if ((count ?? 0) >= max) throw new Error(msg);
-  await logEvent(caseId, event);
+  const { data: row } = await db.from("events").insert({ case_id: caseId, name: event, meta: {} }).select("id").single();
+  const count = (q: ReturnType<typeof db.from>) => q.select("id", { count: "exact", head: true }).eq("name", event).gte("created_at", since);
+  const [mine, all] = await Promise.all([count(db.from("events")).eq("case_id", caseId), count(db.from("events"))]);
+  if ((mine.count ?? 0) > max || (all.count ?? 0) > globalMax) {
+    if (row) await db.from("events").delete().eq("id", row.id);
+    throw new Error((all.count ?? 0) > globalMax ? "지금은 이용이 몰려 AI 기능을 잠시 쉬어요. 조금 뒤에 다시 시도해주세요" : msg);
+  }
 }
 
 export type { ScanProgress };
@@ -21,7 +26,7 @@ export async function extractImage(a: Auth, jpegBase64: string, onProgress?: (p:
   const actor = await resolve(a);
   if (!hasModel()) throw new Error("서류 인식 설정이 아직 안 됐어요. 할 일을 직접 추가해주세요");
   if (!/^[A-Za-z0-9+/=]+$/.test(jpegBase64) || jpegBase64.length > 3_500_000) throw new Error("사진 크기가 너무 커요. 다시 촬영해주세요");
-  await limit(actor.caseId, "doc_scan_started", 20, "오늘은 서류 인식 횟수를 다 썼어요. 내일 다시 시도하거나 할 일을 직접 추가해주세요");
+  await limit(actor.caseId, "doc_scan_started", 20, "오늘은 서류 인식 횟수를 다 썼어요. 내일 다시 시도하거나 할 일을 직접 추가해주세요", 300);
 
   const raw = await streamJson(EXTRACT_PROMPT, [{ type: "image_url", image_url: { url: `data:image/jpeg;base64,${jpegBase64}`, detail: "high" } }], (acc) => onProgress?.(progressOf(acc)));
   if (raw === null) throw new Error("지금은 서류 인식이 어려워요. 병원 문자를 복사해 ‘병원 문자·알림톡 붙여넣기’에 넣으면 바로 일정을 만들 수 있어요. 아니면 잠시 뒤 다시 시도하거나 할 일을 직접 추가해 주세요");

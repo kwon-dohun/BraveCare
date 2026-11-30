@@ -110,7 +110,7 @@ export async function askChat(a: Auth, question: string, history: Past[] = []): 
   const q = question.trim().slice(0, 300);
   if (!q) throw new Error("질문을 입력해주세요");
   if (!hasModel()) throw new Error("챗봇 설정이 아직 안 됐어요");
-  await limit(actor.caseId, "chat_asked", 30, "오늘은 질문 횟수를 다 썼어요. 급한 내용은 병원에 직접 문의해주세요");
+  await limit(actor.caseId, "chat_asked", 30, "오늘은 질문 횟수를 다 썼어요. 급한 내용은 병원에 직접 문의해주세요", 1500);
 
   // 자료: 보관한 서류 + 우리 집 씩씩케어 정보 + 쉬운 용어 사전. 답의 근거 문장은 이 글자 안에서만 인정한다.
   const [{ data: allDocs }, data] = await Promise.all([

@@ -45,6 +45,10 @@ export async function createCase(raw: CaseInput, adminName: string, consented: b
   if (!input) throw new Error("입력값을 확인해주세요");
   const name = adminName.trim().slice(0, 20) || "나";
 
+  // 봇이 케이스를 끝없이 만들어 하루 한도를 피하는 것을 막는 전체 상한(실사용은 시간당 이 수준에 한참 못 미친다)
+  const { count: recent } = await db.from("cases").select("id", { count: "exact", head: true }).gte("created_at", new Date(Date.now() - 3_600_000).toISOString());
+  if ((recent ?? 0) >= 200) throw new Error("지금은 이용이 몰려 시작이 어려워요. 잠시 뒤에 다시 시도해주세요");
+
   const adminToken = token();
   const patientToken = token();
   const { data: c, error } = await db.from("cases")
