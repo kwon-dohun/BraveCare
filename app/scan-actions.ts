@@ -80,7 +80,9 @@ export async function kcdCheck(a: Auth, code: string): Promise<KcdHit | null> {
 export async function suggestDrugNames(a: Auth, names: string[]): Promise<Record<string, string[]>> {
   await resolve(a);
   const list = names.filter((n) => typeof n === "string" && n.trim()).slice(0, 30).map((n) => n.slice(0, 60));
-  const pairs = await Promise.all(list.map(async (n) => [n, await suggestNames(n)] as const));
+  // 약마다 식약처를 3번 부르므로 한꺼번에 다 보내면 일부가 시간 초과로 빈 후보가 된다 → 두 개씩 차례로
+  const pairs: (readonly [string, string[]])[] = [];
+  for (let i = 0; i < list.length; i += 2) pairs.push(...(await Promise.all(list.slice(i, i + 2).map(async (n) => [n, await suggestNames(n)] as const))));
   return Object.fromEntries(pairs.filter((p) => p[1].length));
 }
 

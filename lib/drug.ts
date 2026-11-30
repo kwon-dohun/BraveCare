@@ -24,29 +24,48 @@ async function call(op: string, itemName: string, rows: number): Promise<Item[]>
 export const baseName = (n: string) =>
   n.replace(/\(.*?\)/g, " ").replace(/\d.*$/, "").replace(/[A-Za-z].*$/, "").trim().split(/\s+/)[0] ?? "";
 
-// 두 글자 사이 편집 거리(오타 한두 글자를 잡는 데만 쓴다)
-export function editDistance(a: string, b: string): number {
+// 두 글자 사이 편집 거리(오타 한두 글자를 잡는 데만 쓴다). sub를 주면 글자 바꿈 비용을 그걸로 잰다
+export function editDistance(a: string, b: string, sub = (x: string, y: string): number => (x === y ? 0 : 1)): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) d[0][j] = j;
   for (let i = 1; i <= a.length; i++)
     for (let j = 1; j <= b.length; j++)
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + sub(a[i - 1], b[j - 1]));
   return d[a.length][b.length];
 }
 
-// 사진에서 읽은 약 이름이 허가 목록에 없으면, 한두 글자만 다른 제품 이름을 가까운 순으로 최대 max개 돌려준다
+// 흐린 사진에서 헷갈리기 쉬운 글자 바꿈은 반값: 생김새가 비슷한 초성(ㅅㅆㅈㅉㅊ, ㄷㄸㅌ, ㄱㄲㅋ, ㅂㅃㅍ, ㅇㅎ), ㅐ/ㅔ, 받침만 다름
+const CHO_GROUP = [0, 0, 1, 2, 2, 3, 4, 5, 5, 6, 6, 7, 6, 6, 6, 0, 2, 5, 7]; // 초성 19개 → 비슷한 무리 번호
+const JUNG_GROUP = (v: number) => (v === 5 ? 1 : v === 7 ? 3 : v); // ㅔ→ㅐ, ㅖ→ㅒ
+export function lookAlike(x: string, y: string): number {
+  if (x === y) return 0;
+  const p = x.charCodeAt(0) - 0xac00, q = y.charCodeAt(0) - 0xac00;
+  if (p < 0 || q < 0 || p > 11171 || q > 11171) return 1;
+  const [c1, v1, f1] = [Math.floor(p / 588), Math.floor((p % 588) / 28), p % 28];
+  const [c2, v2, f2] = [Math.floor(q / 588), Math.floor((q % 588) / 28), q % 28];
+  const sameCho = c1 === c2, sameJung = v1 === v2, sameJong = f1 === f2;
+  if ((CHO_GROUP[c1] === CHO_GROUP[c2] && sameJung && sameJong) || (sameCho && JUNG_GROUP(v1) === JUNG_GROUP(v2) && sameJong) || (sameCho && sameJung)) return 0.5;
+  return 1;
+}
+
+// 사진에서 읽은 약 이름이 허가 목록에 없으면, 한두 글자만 다른 제품 이름을 가까운 순으로 최대 max개 돌려준다.
+// 같은 거리면 생김새가 비슷한 글자로 바뀐 후보가 먼저(사누비아 → 자누비아가 나누비아보다 앞)
 export function pickSuggestions(name: string, official: string[], max = 3): string[] {
   const b = baseName(name);
   const names = [...new Set(official.map(baseName).filter(Boolean))];
   if (b.length < 2 || names.includes(b)) return [];
-  return names.map((n) => [n, editDistance(b, n)] as const).filter((x) => x[1] <= 2).sort((x, y) => x[1] - y[1] || x[0].localeCompare(y[0])).slice(0, max).map((x) => x[0]);
+  return names.map((n) => [n, editDistance(b, n), editDistance(b, n, lookAlike)] as const).filter((x) => x[1] <= 2)
+    .sort((x, y) => x[1] - y[1] || x[2] - y[2] || x[0].localeCompare(y[0])).slice(0, max).map((x) => x[0]);
 }
 
 // 허가 목록 검색은 이름에 그 글자가 들어 있으면 찾아 준다. 틀린 글자가 한 개일 때 어느 위치든 피해 가도록 짧은 조각 3개(앞 두 글자, 가운데, 끝 두 글자)로 찾는다.
+// 끝의 제형(정·캡슐 등)은 빼고 조각을 만든다: "캡슐"로 찾으면 아무 캡슐 50개만 와서 호출만 낭비된다
 export async function suggestNames(name: string): Promise<string[]> {
   const b = baseName(name);
   if (b.length < 3) return [];
-  const queries = [...new Set([b.slice(0, 2), b.slice(1, 3), b.slice(-2)])];
+  const core = b.replace(/(연질캡슐|서방정|캡슐|정|시럽|액|과립)$/, "");
+  const c = core.length >= 2 ? core : b;
+  const queries = [...new Set([c.slice(0, 2), c.slice(1, 3), c.slice(-2)])];
   const lists = await Promise.all(queries.map((q) => call("getDrugPrdtPrmsnInq08", q, 50)));
   return pickSuggestions(name, lists.flat().map((x) => x.ITEM_NAME));
 }

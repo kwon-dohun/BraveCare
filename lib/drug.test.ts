@@ -23,6 +23,14 @@ test("약 이름 후보: 가까운 순으로 여러 개, 같은 제품 이름은
   assert.deepEqual(pickSuggestions("모프졸정", list), []); // 이미 허가 이름이면 제안 안 함
 });
 
+test("약 이름 후보: 같은 거리면 생김새가 비슷한 글자로 바뀐 후보가 먼저", () => {
+  // 실제 식약처 검색 결과에서 가나다순으로 자르면 자누비아가 빠지던 경우
+  assert.deepEqual(pickSuggestions("사누비아정100mg", ["나누비아정", "다누비아정", "리누비아정", "자누비아정100mg"]), ["자누비아정", "나누비아정", "다누비아정"]);
+  assert.equal(pickSuggestions("크레스톤정", ["크레스논정", "크레스토정"])[0], "크레스토정"); // 받침만 다름
+  assert.equal(pickSuggestions("에어달정", ["에어낙정", "에어탈정"])[0], "에어탈정"); // ㄷ/ㅌ
+  assert.equal(pickSuggestions("세레브렉스캡슐", ["세레브캡슐", "쎄레브렉스캡슐"])[0], "쎄레브렉스캡슐"); // ㅅ/ㅆ
+});
+
 test("DUR: 서류함 약끼리 병용금기·효능군중복, 65세 이상만 노인주의", async () => {
   const { durFindings } = await import("./drug.ts");
   const met = { name: "슈가메트서방정", ingr: "[M244179]메트포르민염산염", taboo: [{ MIXTURE_INGR_KOR_NAME: "이오헥솔", MIXTURE_CLASS_NAME: "X선조영제", PROHBT_CONTENT: "유산 산성증" }], elderly: [], effect: [] };
