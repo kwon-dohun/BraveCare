@@ -1,7 +1,7 @@
 "use client";
 import Segmented from "@/components/Segmented";
 import { useEffect, useState } from "react";
-import { updateCase, deleteCase, leaveCase, unlinkKakao } from "@/app/actions";
+import { updateCase, deleteCase, leaveCase, unlinkKakao, rotateAdminToken } from "@/app/actions";
 import type { Auth } from "@/lib/db";
 import type { CaseInput, Income, Living, Reason } from "@/lib/benefits";
 import { SIDO, SIGUNGU, REASON_LABEL, LIVING_LABEL, INCOME_OPTIONS } from "@/lib/options";
@@ -116,6 +116,22 @@ export function KeyLink({ path }: { path: string }) {
       <button onClick={copy} className="mt-3 w-full rounded-full bg-accent-soft px-5 py-3 font-semibold text-accent">내 주소 복사</button>
       {msg && <p role="status" className="mt-2 break-all text-sm text-accent">{msg}</p>}
     </>
+  );
+}
+
+export function RotateKey({ auth }: { auth: Auth }) {
+  const [ask, setAsk] = useState(false);
+  const { run, pending, err } = useAct();
+  if (!ask) return <button onClick={() => setAsk(true)} className="mt-2 w-full text-sm text-muted underline">주소가 새어 나갔다면 새 주소로 바꾸기</button>;
+  return (
+    <div className="mt-3 rounded-xl border border-warn bg-warn-soft p-4">
+      <p className="text-warn">새 주소로 바꾸면 지금 주소는 바로 멈춰요. 저장해 둔 링크와 달력 구독 주소도 새로 받아야 해요.</p>
+      {err && <p role="alert" className="mt-1 text-warn">{err}</p>}
+      <div className="mt-3 flex gap-2">
+        <button onClick={() => setAsk(false)} className="flex-1 rounded-xl bg-card px-4 py-3 shadow-card">취소</button>
+        <button disabled={pending} onClick={() => run(() => rotateAdminToken(auth))} className="flex-1 rounded-xl bg-warn px-4 py-3 font-semibold text-white">바꾸기</button>
+      </div>
+    </div>
   );
 }
 

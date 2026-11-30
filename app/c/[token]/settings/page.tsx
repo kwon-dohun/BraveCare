@@ -4,7 +4,7 @@ import { loadDaily } from "@/lib/daily";
 import { db } from "@/lib/db";
 import { krDateYear } from "@/lib/format";
 import { REASON_LABEL, LIVING_LABEL, INCOME_OPTIONS } from "@/lib/options";
-import { PatientInfo, KeyLink, DeleteCase, FontSize, LeaveCase, UnlinkKakao } from "./SettingsForms";
+import { PatientInfo, KeyLink, RotateKey, DeleteCase, FontSize, LeaveCase, UnlinkKakao } from "./SettingsForms";
 import DailyCompleteToggle from "@/components/DailyCompleteToggle";
 
 export const metadata = { title: "설정 · 씩씩케어" };
@@ -77,6 +77,7 @@ export default async function Settings(props: PageProps<"/c/[token]/settings">) 
             <p className="font-medium">내 주소</p>
             <p className="mt-0.5 text-sm text-muted">이 주소가 내 열쇠예요. 복사해 나에게 보내 두세요. {data.alone ? "다른 사람에게는 보내지 마세요." : "가족에게는 ‘가족 초대하기’ 링크를 보내세요."}</p>
             <KeyLink path={base} />
+            {actor.role === "admin" && <RotateKey auth={auth} />}
           </div>
           {kakaoOn && (
             <div className="p-4">

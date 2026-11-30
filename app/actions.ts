@@ -197,6 +197,16 @@ export async function renewShareLink(a: Auth) {
   refresh();
 }
 
+// 내 주소(케이스 토큰)가 새어 나갔을 때 새 주소로 바꾼다. 이전 주소와 달력 구독 주소는 즉시 무효. 처음 만든 가족만 가능(가족은 내보낸 뒤 다시 초대하면 새 주소가 된다)
+export async function rotateAdminToken(a: Auth) {
+  const actor = await resolve(a);
+  if (actor.role !== "admin") throw new Error("처음 만든 가족만 주소를 바꿀 수 있어요");
+  const next = token();
+  await db.from("cases").update({ admin_token: next }).eq("id", actor.caseId);
+  await logEvent(actor.caseId, "admin_token_rotated");
+  redirect(`/c/${next}/settings`);
+}
+
 export async function removeMember(a: Auth, memberId: string) {
   const actor = await resolve(a);
   if (memberId === actor.memberId) throw new Error("나 자신은 내보낼 수 없어요");
