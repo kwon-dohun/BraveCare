@@ -184,9 +184,9 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 # AI 기능 사용 시
 GPT_API_KEY=your-openai-api-key
 
-# 선택: 기본값은 챗봇 gpt-6-luna, 문서 인식 gpt-4.1-mini
+# 선택: 기본값은 챗봇·문서 인식 모두 gpt-6-luna
 GPT_MODEL=gpt-6-luna
-SCAN_MODEL=gpt-4.1-mini
+SCAN_MODEL=gpt-6-luna
 
 # 선택: 공공·외부 연동
 DATA_GO_KR_KEY=your-data-go-kr-key
