@@ -7,7 +7,7 @@ export const strongModel = () => process.env.GPT_MODEL ?? "gpt-4o"; // 이 모�
 export const lightModel = () => process.env.GPT_LIGHT_MODEL ?? "gpt-4.1-mini";
 const ATTEMPT_MS = 25_000; // 두 번 시도해도 서버 제한(60초) 안에 끝나게
 
-export interface LlmResult { text: string; model: string; fellBack: boolean; usage?: { prompt_tokens: number; completion_tokens: number } }
+export interface LlmResult { text: string; model: string; fellBack: boolean; usage?: { prompt_tokens: number; completion_tokens: number; prompt_tokens_details?: { cached_tokens?: number } } }
 
 // prefer: 먼저 쓸 쪽. only: 이 모델만 쓰고 넘어가지 않는다(평가용)
 export async function chatJson(system: string, user: Part[], opts: { prefer?: "strong" | "light"; only?: string; key?: string } = {}): Promise<LlmResult | null> {
@@ -20,7 +20,8 @@ export async function chatJson(system: string, user: Part[], opts: { prefer?: "s
       const res = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-        body: JSON.stringify({ model: order[i], temperature: 0, response_format: { type: "json_object" }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+        // GPT-6 계열은 temperature 0을 거부한다(기본값 1만 허용)
+        body: JSON.stringify({ model: order[i], ...(/^gpt-4/.test(order[i]) && { temperature: 0 }), response_format: { type: "json_object" }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
         signal: AbortSignal.timeout(ATTEMPT_MS),
       });
       if (res.ok) {

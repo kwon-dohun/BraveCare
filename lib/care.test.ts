@@ -80,6 +80,19 @@ test("챗봇: 근거 문장이 어느 자료에서 왔는지 붙인다", () => {
   assert.equal(verifyAnswer({ summary: "", sourceQuote: "없는 문장", advice: "" }, src).source, undefined);
 });
 
+test("챗봇: 여러 자료 문장을 이어 붙인 인용도 문장마다 원문에 있으면 통과, 하나라도 없으면 뺀다", () => {
+  const src = [{ label: "용어", text: "산정특례: 본인부담을 낮춰 주는 제도예요. 등록해야 적용돼요." }, { label: "제도", text: "암은 본인부담이 5%로 줄어요. 비급여는 빠져요." }];
+  const ok = verifyAnswer({ summary: "", sourceQuote: "본인부담을 낮춰 주는 제도예요. 암은 본인부담이 5%로 줄어요.", advice: "" }, src);
+  assert.equal(ok.source, "용어");
+  assert.equal(verifyAnswer({ summary: "", sourceQuote: "등록해야 적용돼요. 비급여도 지원돼요.", advice: "" }, src).sourceQuote, "");
+});
+
+test("챗봇: '확인되지 않아요'는 첫 문장일 때만 인용을 뺀다(끝에 붙은 단서는 그대로)", () => {
+  const src = [{ label: "서류", text: "가나정 1정씩 3회 1일분" }];
+  assert.equal(verifyAnswer({ summary: "모두 1가지예요.\n다만 오늘 먹을 약인지는 확인되지 않아요.", sourceQuote: "가나정 1정씩 3회 1일분", advice: "" }, src).source, "서류");
+  assert.equal(verifyAnswer({ summary: "복용 기간은 확인되지 않아요.", sourceQuote: "가나정 1정씩 3회 1일분", advice: "" }, src).sourceQuote, "");
+});
+
 test("병원 문자 붙여넣기: 날짜 있는 줄만 일정, 없으면 전체를 날짜 입력 대기로", () => {
   const items = itemsFromText("[OO병원] 예약 안내\r\n11월 27일(금) 14:00 정형외과 외래\n문의 02-123-4567", "2026-11-16");
   assert.deepEqual(items.map((i) => [i.text, i.date]), [["11월 27일(금) 14:00 정형외과 외래", "2026-11-27"]]);
