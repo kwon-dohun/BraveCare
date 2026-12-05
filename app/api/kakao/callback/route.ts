@@ -38,9 +38,9 @@ export async function GET(req: NextRequest) {
 
   // 찾기: 이 카카오 계정이 연결된 내 화면으로 보낸다
   // shortcut: 환자 1명 전제라 가장 최근에 연결한 곳 하나로 보낸다. 환자 여러 명을 지원하면 고르는 화면이 필요하다.
-  const { data: m } = await db.from("members").select("id,role,case_id").eq("kakao_id", kakaoId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: m } = await db.from("members").select("role,case_id,access_token").eq("kakao_id", kakaoId).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!m) return go("/?kakao=none");
-  if (m.role !== "admin") return go(`/c/${m.id}`);
+  if (m.role !== "admin") return go(m.access_token ? `/c/${m.access_token}` : "/?kakao=fail");
   const { data: c } = await db.from("cases").select("admin_token").eq("id", m.case_id).single();
   return go(c ? `/c/${c.admin_token}` : "/?kakao=fail");
 }

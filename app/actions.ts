@@ -50,30 +50,26 @@ export async function createCase(raw: CaseInput, adminName: string, consented: b
   if ((recent ?? 0) >= 200) throw new Error("지금은 이용이 몰려 시작이 어려워요. 잠시 뒤에 다시 시도해주세요");
 
   const adminToken = token();
-  const patientToken = token();
-  const { data: c, error } = await db.from("cases")
-    .insert({
-      admin_token: adminToken,
-      share_token: token(),
-      share_expires_at: shareExpiry(),
-      patient_token: patientToken,
-      is_self_care: !!input.isSelfCare,
-      input,
-      consent_at: new Date().toISOString(),
-    })
-    .select("id").single();
-  if (error) throw new Error("저장하지 못했어요. 잠시 후 다시 시도해주세요");
-  const { data: me } = await db.from("members").insert({ case_id: c.id, name, role: "admin" }).select("id").single();
-
   const results = evaluate(input, today);
-  await db.from("benefit_status").insert(results.filter((r) => r.verdict !== "no").map((r) => ({ case_id: c.id, benefit_id: r.benefit.id })));
-  await db.from("tasks").insert(
-    seedTasks(input, results).filter((t) => !(t.preOnly && input.dischargeDate && addDays(input.dischargeDate, t.rel) < today)).map((t) => ({
-      case_id: c.id, title: t.title, kind: t.kind, rel_day: t.rel, source: t.source, benefit_id: t.benefitId ?? null, assignee_id: t.kind === "question" && !input.isSelfCare ? null : me?.id ?? null, // 곁에서 돌보는 사람이 만들었으니 기본 할 일도 그 사람 몫으로 시작
+  // 케이스·가족·지원 상태·할 일을 DB 함수 한 번에 만든다(전부 되거나 전부 안 되거나)
+  const { data: made, error } = await db.rpc("create_case", {
+    p_admin_token: adminToken,
+    p_share_token: token(),
+    p_share_expires_at: shareExpiry(),
+    p_patient_token: token(),
+    p_is_self_care: !!input.isSelfCare,
+    p_input: input,
+    p_admin_name: name,
+    p_benefit_ids: results.filter((r) => r.verdict !== "no").map((r) => r.benefit.id),
+    p_tasks: seedTasks(input, results).filter((t) => !(t.preOnly && input.dischargeDate && addDays(input.dischargeDate, t.rel) < today)).map((t) => ({
+      title: t.title, kind: t.kind, rel_day: t.rel, source: t.source, benefit_id: t.benefitId ?? null,
+      mine: !(t.kind === "question" && !input.isSelfCare), // 곁에서 돌보는 사람이 만들었으니 기본 할 일도 그 사람 몫으로 시작
       due_date: input.dischargeDate ? addDays(input.dischargeDate, t.rel) : null,
     })),
-  );
-  await act(c.id, `${name}님이 씩씩케어를 시작했어요`, me?.id);
+  }).single<{ case_id: string; member_id: string }>();
+  if (error || !made) throw new Error("저장하지 못했어요. 잠시 후 다시 시도해주세요");
+  const c = { id: made.case_id };
+  await act(c.id, `${name}님이 씩씩케어를 시작했어요`, made.member_id);
   await logEvent(c.id, "onboarding_completed", { duration_sec: Number.isFinite(durationSec) ? Math.min(3600, Math.max(0, Math.round(durationSec))) : null, diagnosis: input.reason, living: input.living });
   redirect(`/c/${adminToken}?new=1`);
 }
@@ -178,7 +174,8 @@ export async function joinCase(shareToken: string, name: string) {
     finalName = `${n} ${sameCount + 1}`.slice(0, 20);
   }
 
-  const { data: m, error } = await db.from("members").insert({ case_id: c.id, name: finalName, role: "member" }).select("id").single();
+  const accessToken = `m${token()}`; // 구성원 ID(PK)와 따로 만든 열쇠. ID는 가족 화면에 보이므로 열쇠가 될 수 없다
+  const { data: m, error } = await db.from("members").insert({ case_id: c.id, name: finalName, role: "member", access_token: accessToken }).select("id").single();
   if (error) throw new Error("참여하지 못했어요. 다시 시도해주세요");
   // 환자 본인이 혼자 쓰던 곳에 처음 누가 들어오면, 숨겨 두었던 나누기 기능이 열린다는 걸 함께 알린다
   const { data: cs } = await db.from("cases").select("is_self_care").eq("id", c.id).single();
@@ -186,7 +183,7 @@ export async function joinCase(shareToken: string, name: string) {
     ? `${finalName}님이 함께하게 됐어요. 이제 할 일을 맡길 수 있고, 누가 맡았는지 할 일마다 보여요`
     : `${finalName}님이 가족으로 참여했어요`, m.id);
   await logEvent(c.id, "member_joined");
-  redirect(`/c/${m.id}`);
+  redirect(`/c/${accessToken}`);
 }
 
 // 링크가 새어 나갔을 때를 대비해 초대 링크를 새로 만든다. 이전 링크는 즉시 무효.
@@ -198,6 +195,7 @@ export async function renewShareLink(a: Auth) {
 }
 
 // 내 주소(케이스 토큰)가 새어 나갔을 때 새 주소로 바꾼다. 이전 주소와 달력 구독 주소는 즉시 무효. 처음 만든 가족만 가능(가족은 내보낸 뒤 다시 초대하면 새 주소가 된다)
+// 다른 가족의 접근 토큰은 건드리지 않는다: 가족 주소는 서로 독립이라 한 사람의 재발급이 나머지를 쫓아내지 않는다.
 export async function rotateAdminToken(a: Auth) {
   const actor = await resolve(a);
   if (actor.role !== "admin") throw new Error("처음 만든 가족만 주소를 바꿀 수 있어요");
@@ -212,7 +210,7 @@ export async function removeMember(a: Auth, memberId: string) {
   if (memberId === actor.memberId) throw new Error("나 자신은 내보낼 수 없어요");
   const { data: m } = await db.from("members").select("name,role").eq("id", memberId).eq("case_id", actor.caseId).maybeSingle();
   if (!m) throw new Error("가족을 찾을 수 없어요");
-  if (m.role === "admin") throw new Error("처음 만든 가족은 내보낼 수 없어요"); // 이 사람의 주소가 케이스 토큰이라 지우면 그 주소가 끊긴다
+  if (m.role === "admin") throw new Error("처음 만든 가족은 내보낼 수 없어요"); // 이 사람의 주소가 케이스 토큰이라 지우면 그 주소가 끊긴다(재발급이 끊는 방법)
   await db.from("members").delete().eq("id", memberId).eq("case_id", actor.caseId); // 담당 할 일은 FK set null로 '담당자 없음'이 된다
   await act(actor.caseId, `${m.name}님이 가족에서 빠졌어요`, actor.memberId);
   refresh();

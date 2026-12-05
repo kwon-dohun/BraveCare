@@ -200,3 +200,36 @@ alter table public.documents add column if not exists fields jsonb, add column i
 
 -- 지원 제도와 이어진 할 일 (lib/benefits의 id). null이면 지원과 무관
 alter table public.tasks add column if not exists benefit_id text;
+
+-- ---- 구성원 접근 토큰 분리 (2026-12-06) ----
+-- 구성원 ID(PK)는 가족 화면에 그대로 보여서 열쇠로 쓰면 안 된다. 참여한 가족(role='member')은 따로 만든 랜덤 access_token("m"+32자리)으로만 들어온다.
+-- 처음 만든 가족(admin)은 null: 케이스 토큰(cases.admin_token)으로만 들어오고, 재발급이 곧 폐기다.
+-- 주의: 새 코드가 배포되면 예전 /c/<구성원 ID> 주소가 모두 멈춘다. 이미 참여한 가족은 새 초대 링크로 다시 들어와야 한다.
+alter table public.members add column if not exists access_token text unique;
+update public.members set access_token = 'm' || replace(gen_random_uuid()::text, '-', '') where role = 'member' and access_token is null;
+
+-- 케이스 만들기를 한 번에(전부 되거나 전부 안 되거나). 중간에 실패하면 관리자 없는 케이스가 남던 문제를 막는다.
+-- p_tasks: [{title,kind,rel_day,source,benefit_id,due_date,mine}] — mine=true면 만든 가족이 담당. p_benefit_ids: 지원 상태 행을 만들 제도 id 목록.
+create or replace function public.create_case(
+  p_admin_token text, p_share_token text, p_share_expires_at timestamptz, p_patient_token text,
+  p_is_self_care boolean, p_input jsonb, p_admin_name text, p_benefit_ids text[], p_tasks jsonb
+) returns table (case_id uuid, member_id uuid)
+language plpgsql
+set search_path = public
+as $$
+declare cid uuid; mid uuid;
+begin
+  insert into cases (admin_token, share_token, share_expires_at, patient_token, is_self_care, input, consent_at)
+    values (p_admin_token, p_share_token, p_share_expires_at, p_patient_token, p_is_self_care, p_input, now())
+    returning id into cid;
+  insert into members (case_id, name, role) values (cid, p_admin_name, 'admin') returning id into mid;
+  insert into benefit_status (case_id, benefit_id) select cid, unnest(p_benefit_ids);
+  insert into tasks (case_id, title, kind, rel_day, source, benefit_id, due_date, assignee_id)
+    select cid, t.title, t.kind, t.rel_day, t.source, t.benefit_id, t.due_date, case when t.mine then mid end
+    from jsonb_to_recordset(p_tasks) as t(title text, kind text, rel_day int, source text, benefit_id text, due_date date, mine boolean);
+  return query select cid, mid;
+end;
+$$;
+
+revoke all on function public.create_case(text, text, timestamptz, text, boolean, jsonb, text, text[], jsonb) from public, anon, authenticated;
+grant execute on function public.create_case(text, text, timestamptz, text, boolean, jsonb, text, text[], jsonb) to service_role;

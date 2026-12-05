@@ -2,7 +2,7 @@ import { db, actorFromToken } from "@/lib/db";
 import { loadCase } from "@/lib/load";
 import { buildReminders } from "@/lib/reminders";
 
-// 앱이 켜질 때 부른다: 푸시 토큰을 맡기고, 휴대폰에 예약해 둘 알림 목록을 받아 간다. 케이스 토큰이나 구성원 ID가 권한이다.
+// 앱이 켜질 때 부른다: 푸시 토큰을 맡기고, 휴대폰에 예약해 둘 알림 목록을 받아 간다. 케이스 토큰이나 구성원 접근 토큰이 권한이다.
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const actor = typeof body?.token === "string" ? await actorFromToken(body.token) : null;

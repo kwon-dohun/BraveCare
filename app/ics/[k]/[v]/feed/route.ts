@@ -1,12 +1,12 @@
 import type { NextRequest } from "next/server";
-import { db, actorFromAdminToken, actorFromMemberId } from "@/lib/db";
+import { db, actorFromAdminToken, actorFromMemberToken } from "@/lib/db";
 import { feedIcs } from "@/lib/ics";
 import type { CaseInput } from "@/lib/benefits";
 
 // 일정을 iCalendar 피드로 내려준다 (캘린더 구독 webcal:// 및 .ics 지원). ?scope=mine 내가 맡은 일만, visit 병원 일정만, 없으면 전체
 export async function GET(req: NextRequest, ctx: RouteContext<"/ics/[k]/[v]/feed">) {
   const { k, v } = await ctx.params;
-  const actor = k === "c" ? await actorFromAdminToken(v) : k === "m" ? await actorFromMemberId(v) : null;
+  const actor = k === "c" ? await actorFromAdminToken(v) : k === "m" ? await actorFromMemberToken(v) : null;
   if (!actor) return new Response("not found", { status: 404 });
 
   const scope = req.nextUrl.searchParams.get("scope");

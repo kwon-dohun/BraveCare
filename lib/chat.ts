@@ -230,6 +230,8 @@ export function repeatsSummary(advice: string, summary: string): boolean {
   });
 }
 
+// 근거로 인정하는 인용의 최소 길이. "복용" 같은 짧은 조각은 어느 서류에나 있어서 근거가 못 된다(실제 평가 인용은 모두 11자 이상)
+export const MIN_QUOTE = 10;
 export function verifyAnswer(a: ChatAnswer, sources: Source[] | string[]): ChatAnswer {
   const list: Source[] = sources.map((s) => (typeof s === "string" ? { label: "서류", text: s } : s));
   const q = norm(a.sourceQuote);
@@ -238,7 +240,7 @@ export function verifyAnswer(a: ChatAnswer, sources: Source[] | string[]): ChatA
   const notFound = /적혀 있지 않|나와 있지 않|찾을 수 없|확인되지 않/.test(a.summary.split(/(?<=[.!?])\s+|\n/)[0]);
   // 모델이 여러 자료의 문장을 한 인용으로 이어 붙이기도 해서, 문장마다 어느 자료에든 그대로 있으면 통과
   const found = q.split(/(?<=[.!?])\s+/).filter((p) => p.length >= 2).map((p) => list.find((s) => norm(s.text).includes(p)));
-  const hit = q.length >= 2 && !notFound && found.length && found.every(Boolean) ? found[0] : undefined;
+  const hit = q.length >= MIN_QUOTE && !notFound && found.length && found.every(Boolean) ? found[0] : undefined;
   return {
     // 모델이 확인 권유를 본문에도 되풀이하면 본문 쪽을 지운다
     summary: fixMedCount((a.advice && a.summary.includes(a.advice) ? a.summary.replace(a.advice, "").trim() : a.summary)) || "답을 만들지 못했어요",

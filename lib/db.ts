@@ -17,7 +17,10 @@ export interface Actor {
   role: "admin" | "member";
 }
 
-// URL 속 추측 불가능한 토큰이 곧 권한이다. 처음 만든 사람은 케이스 토큰, 참여한 가족은 구성원 ID로 /c/<값>에 들어온다. 권한은 모두 같다.
+// URL 속 추측 불가능한 토큰이 곧 권한이다. 처음 만든 사람은 케이스 토큰(32자리), 참여한 가족은 구성원 접근 토큰("m"+32자리)으로 /c/<값>에 들어온다. 권한은 모두 같다.
+// 구성원 ID(PK)는 가족 화면에 그대로 보이므로 열쇠로 쓰지 않는다.
+export const isMemberToken = (t: string) => /^m[0-9a-f]{32}$/.test(t);
+export const isAdminToken = (t: string) => /^[0-9a-f]{32}$/.test(t);
 export async function actorFromAdminToken(token: string): Promise<Actor | null> {
   // 케이스와 처음 만든 가족을 한 번에 찾는다(DB 왕복 1회)
   const { data: m } = await db.from("members").select("id,name,case_id,cases!inner(admin_token)")
@@ -25,19 +28,20 @@ export async function actorFromAdminToken(token: string): Promise<Actor | null> 
   return m ? { caseId: m.case_id, memberId: m.id, name: m.name, role: "admin" } : null;
 }
 
-export async function actorFromMemberId(memberId: string): Promise<Actor | null> {
-  if (!/^[0-9a-f-]{36}$/.test(memberId)) return null;
-  const { data: m } = await db.from("members").select("id,name,case_id").eq("id", memberId).maybeSingle();
+export async function actorFromMemberToken(token: string): Promise<Actor | null> {
+  if (!isMemberToken(token)) return null;
+  // role 조건: 처음 만든 가족은 케이스 토큰으로만 들어온다(재발급으로 끊을 수 있게)
+  const { data: m } = await db.from("members").select("id,name,case_id").eq("access_token", token).eq("role", "member").maybeSingle();
   return m ? { caseId: m.case_id, memberId: m.id, name: m.name, role: "member" } : null;
 }
 
 // 앱·API가 보내는 토큰 하나로 사람을 찾는다
-export const actorFromToken = (t: string) => (/^[0-9a-f]{32}$/.test(t) ? actorFromAdminToken(t) : actorFromMemberId(t));
+export const actorFromToken = (t: string) => (isAdminToken(t) ? actorFromAdminToken(t) : actorFromMemberToken(t));
 
-// 화면이 들고 있는 열쇠: 케이스 토큰("c") 또는 구성원 ID("m")
+// 화면이 들고 있는 열쇠: 케이스 토큰("c") 또는 구성원 접근 토큰("m")
 export type Auth = { k: "c" | "m"; v: string };
 export async function resolve(a: Auth): Promise<Actor> {
-  const actor = a.k === "c" ? await actorFromAdminToken(a.v) : await actorFromMemberId(a.v);
+  const actor = a.k === "c" ? await actorFromAdminToken(a.v) : await actorFromMemberToken(a.v);
   if (!actor) throw new Error("접근 권한이 없어요");
   return actor;
 }

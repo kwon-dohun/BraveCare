@@ -138,7 +138,7 @@ export default function App() {
   };
 
   const onMessage = (data: string) => {
-    if (/^\/c\/([0-9a-f]{32}|[0-9a-f-]{36})$/.test(data)) {
+    if (/^\/c\/m?[0-9a-f]{32}$/.test(data)) {
       // 내 화면 주소가 처음 정해지거나 바뀌면 알림을 그 가족 기준으로 다시 잡는다
       AsyncStorage.getItem(KEY).then((prev) => { if (prev !== data) AsyncStorage.setItem(KEY, data).then(sync).catch(() => {}); });
       return;

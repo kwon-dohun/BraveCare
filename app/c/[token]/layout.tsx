@@ -3,6 +3,7 @@ import Opened from "@/components/Opened";
 import { Suspense } from "react";
 import { BackStack } from "@/components/BackLink";
 import UndoToast from "@/components/UndoToast";
+import { isMemberToken } from "@/lib/db";
 
 export const metadata = { robots: { index: false } }; // 주소가 곧 열쇠라 검색에 남기지 않는다
 
@@ -14,7 +15,7 @@ export default async function CaseLayout({ children, params }: LayoutProps<"/c/[
       <Nav base={`/c/${token}`} />
       <UndoToast />
       <Suspense><BackStack /></Suspense>
-      <Opened k={/^[0-9a-f-]{36}$/.test(token) ? "m" : "c"} v={token} />
+      <Opened k={isMemberToken(token) ? "m" : "c"} v={token} />
     </>
   );
 }
