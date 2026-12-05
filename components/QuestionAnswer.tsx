@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { deleteTask, renameTask, setTaskMemo, toggleTask } from "@/app/actions";
+import { deleteTask, renameTask, setTaskMemo, toggleTask } from "@/app/actions/tasks";
 import type { Auth } from "@/lib/db";
 import { useAct } from "./useAct";
 import Sheet from "./Sheet";

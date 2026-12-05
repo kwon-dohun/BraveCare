@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { clearOverdue, reopenTasks } from "@/app/actions";
+import { clearOverdue, reopenTasks } from "@/app/actions/tasks";
 import { announceUndo } from "./UndoToast";
 import type { Auth } from "@/lib/db";
 import { useAct } from "./useAct";

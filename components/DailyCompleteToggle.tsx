@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { setDailyCompleted } from "@/app/actions";
+import { setDailyCompleted } from "@/app/actions/case";
 import type { Auth } from "@/lib/db";
 import { useAct } from "./useAct";
 

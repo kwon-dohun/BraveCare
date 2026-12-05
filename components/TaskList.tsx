@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { toggleTask, claimTask, rescheduleTaskToToday, dismissTask, restoreTask } from "@/app/actions";
+import { toggleTask, claimTask, rescheduleTaskToToday, dismissTask, restoreTask } from "@/app/actions/tasks";
 import { weekday } from "@/lib/calendar";
 import { announceUndo } from "./UndoToast";
 import type { Auth } from "@/lib/db";

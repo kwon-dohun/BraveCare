@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { renewShareLink, removeMember } from "@/app/actions";
+import { renewShareLink, removeMember } from "@/app/actions/family";
 import type { Auth } from "@/lib/db";
 import Sheet from "./Sheet";
 import { useAct } from "./useAct";

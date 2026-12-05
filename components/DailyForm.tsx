@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { saveDaily } from "@/app/actions";
+import { saveDaily } from "@/app/actions/daily";
 import type { Auth } from "@/lib/db";
 import { TEMP_LABEL, BOWEL_LABEL, PAIN_WORD, cleanTempC, type Daily } from "@/lib/report";
 import { useAct } from "./useAct";

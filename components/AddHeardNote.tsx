@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { addHeardNote } from "@/app/actions";
+import { addHeardNote } from "@/app/actions/tasks";
 import type { Auth } from "@/lib/db";
 import { useAct } from "./useAct";
 import Sheet from "./Sheet";

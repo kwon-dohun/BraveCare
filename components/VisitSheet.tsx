@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Sheet from "./Sheet";
-import { recordVisit, setTaskMemo, toggleTask } from "@/app/actions";
+import { recordVisit, setTaskMemo, toggleTask } from "@/app/actions/tasks";
 import type { Auth } from "@/lib/db";
 import { useAct } from "./useAct";
 

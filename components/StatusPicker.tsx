@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { setBenefitStatus, setDocsChecked } from "@/app/actions";
+import { setBenefitStatus, setDocsChecked } from "@/app/actions/benefits";
 import type { Auth } from "@/lib/db";
 import { STATUS_LABEL } from "@/lib/benefits";
 import Sheet from "./Sheet";

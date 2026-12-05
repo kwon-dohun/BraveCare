@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { toggleSaved } from "@/app/actions";
+import { toggleSaved } from "@/app/actions/daily";
 import type { Auth } from "@/lib/db";
 import { useAct } from "./useAct";
 import Icon from "./Icon";

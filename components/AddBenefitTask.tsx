@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { createBenefitTask } from "@/app/actions";
+import { createBenefitTask } from "@/app/actions/benefits";
 import type { Auth } from "@/lib/db";
 import { shortDate } from "@/lib/due-options";
 import DueSheet from "./DueSheet";
