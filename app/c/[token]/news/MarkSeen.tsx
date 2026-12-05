@@ -1,6 +1,6 @@
 "use client";
 import { useEffect } from "react";
-import { markSeen } from "@/app/actions";
+import { markSeen } from "@/app/actions/family";
 import type { Auth } from "@/lib/db";
 import { NEWS_SEEN_KEY } from "@/components/RefreshIfSeen";
 

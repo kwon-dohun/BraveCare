@@ -1,0 +1,245 @@
+"use server";
+import { db, resolve, logEvent, soloOwner, type Auth } from "@/lib/db";
+import { todaySeoul, loadCase } from "@/lib/load";
+import { benefitIdOfTask } from "@/lib/benefit-task";
+import { nextDue } from "@/lib/timeline";
+import { act } from "@/lib/push";
+import { krDate } from "@/lib/format";
+import { HEARD_NOTE } from "@/lib/brief";
+import { isDate, refresh, isTime } from "./shared";
+
+export async function toggleTask(a: Auth, taskId: string, done: boolean) {
+  const actor = await resolve(a);
+  const { data: t } = await db.from("tasks").select("title,kind,due_date,due_time,repeat,assignee_id,memo,source,benefit_id").eq("id", taskId).eq("case_id", actor.caseId).maybeSingle();
+  if (!t) throw new Error("할 일을 찾을 수 없어요");
+  // 반복 할 일은 끝낼 때 다음 회차를 새로 만들고, 끝낸 쪽의 반복은 지운다(체크를 풀었다 다시 눌러도 두 번 생기지 않게)
+  const next = done && t.repeat ? { ...t, case_id: actor.caseId, source: "manual", due_date: nextDue(t.due_date, t.repeat, todaySeoul()) } : null;
+  await db.from("tasks").update({ done: !!done, done_at: done ? new Date().toISOString() : null, done_by: done ? actor.name : null, ...(next ? { repeat: null } : {}) }).eq("id", taskId);
+  if (next) await db.from("tasks").insert(next);
+  // 지원 신청 할 일을 끝내면 그 지원이 '신청함'으로, 끝냄을 풀면 '신청함'이었던 것은 '미신청'으로 돌아간다
+  const bid = benefitIdOfTask(t);
+  if (bid) {
+    const { data: st } = await db.from("benefit_status").select("status").eq("case_id", actor.caseId).eq("benefit_id", bid).maybeSingle();
+    const cur = st?.status ?? "none";
+    const to = done && cur === "none" ? "applied" : !done && cur === "applied" ? "none" : null;
+    if (to) {
+      await db.from("benefit_status").upsert({ case_id: actor.caseId, benefit_id: bid, status: to, updated_by: actor.name, updated_at: new Date().toISOString() });
+      await logEvent(actor.caseId, "benefit_status_changed", { benefit: bid, from: cur, to, via: "task" });
+    }
+  }
+  if (done) {
+    await act(actor.caseId, `${actor.name}님이 완료했어요: ${t.title}`, actor.memberId);
+    await logEvent(actor.caseId, "task_completed", { role: actor.role });
+  }
+  refresh();
+}
+
+export async function assignTask(a: Auth, taskId: string, memberId: string | null) {
+  const actor = await resolve(a);
+  const { data: t } = await db.from("tasks").select("title,assignee_id").eq("id", taskId).eq("case_id", actor.caseId).maybeSingle();
+  if (!t) throw new Error("할 일을 찾을 수 없어요");
+  if ((t.assignee_id ?? null) === (memberId || null)) return; // 바뀐 게 없다
+  const { data: names } = await db.from("members").select("id,name").eq("case_id", actor.caseId);
+  const nameOf = (id: string | null) => names?.find((m) => m.id === id)?.name;
+  if (memberId && !nameOf(memberId)) throw new Error("가족을 찾을 수 없어요");
+  await db.from("tasks").update({ assignee_id: memberId || null }).eq("id", taskId).eq("case_id", actor.caseId);
+
+  // 남의 일도 바꿀 수 있게 열어 두는 대신, 바뀐 사실이 가족 모두에게 남고 알림이 간다
+  const prev = nameOf(t.assignee_id);
+  const to = memberId ? nameOf(memberId) : null;
+  const text = !memberId ? `${actor.name}님이 ${prev}님의 담당을 비웠어요: ${t.title}`
+    : memberId === actor.memberId ? (prev ? `${actor.name}님이 ${prev}님의 일을 넘겨받았어요: ${t.title}` : `${actor.name}님이 맡았어요: ${t.title}`)
+    : prev ? `${actor.name}님이 담당을 ${prev}님에서 ${to}님으로 바꿨어요: ${t.title}` : `${actor.name}님이 ${to}님에게 맡겼어요: ${t.title}`;
+  await act(actor.caseId, text, actor.memberId);
+  if (memberId === actor.memberId) await logEvent(actor.caseId, "task_claimed", { role: actor.role }); // KPI G4
+  refresh();
+}
+
+// 담당자 없는 할 일을 스스로 맡는다("내가 할게"). 이미 담당자가 있으면 바꾸지 못한다.
+export async function claimTask(a: Auth, taskId: string) {
+  const actor = await resolve(a);
+  const { data: t } = await db.from("tasks").update({ assignee_id: actor.memberId })
+    .eq("id", taskId).eq("case_id", actor.caseId).is("assignee_id", null).select("title").maybeSingle();
+  if (!t) {
+    // 0.1초 차이로 먼저 맡은 가족이 있으면 이름을 알려준다
+    const { data: cur } = await db.from("tasks").select("assignee_id").eq("id", taskId).eq("case_id", actor.caseId).maybeSingle();
+    const { data: who } = cur?.assignee_id ? await db.from("members").select("name").eq("id", cur.assignee_id).maybeSingle() : { data: null };
+    throw new Error(who ? `방금 ${who.name}님이 먼저 맡았어요` : "없어진 할 일이에요");
+  }
+  await act(actor.caseId, `${actor.name}님이 맡았어요: ${t.title}`, actor.memberId);
+  await logEvent(actor.caseId, "task_claimed", { role: actor.role });
+  refresh();
+}
+
+// 내가 맡은 할 일을 다시 취소하여 담당자 없는 상태로 되돌린다.
+export async function unclaimTask(a: Auth, taskId: string) {
+  const actor = await resolve(a);
+  const { data: t } = await db.from("tasks").select("title,assignee_id").eq("id", taskId).eq("case_id", actor.caseId).maybeSingle();
+  if (!t) throw new Error("할 일을 찾을 수 없어요");
+  await db.from("tasks").update({ assignee_id: null }).eq("id", taskId).eq("case_id", actor.caseId);
+  await act(actor.caseId, `${actor.name}님이 담당을 취소했어요: ${t.title}`, actor.memberId);
+  await logEvent(actor.caseId, "task_unclaimed", { role: actor.role });
+  refresh();
+}
+
+// schedule은 병원 방문 일정(그날 홈에 외래 리포트가 먼저 나온다), question은 외래 때 의료진에게 물어볼 것.
+export async function addTask(a: Auth, title: string, dueDate: string | null, kind: "custom" | "schedule" | "question" = "custom", dueTime: string | null = null, extra?: { repeat?: string | null; assigneeId?: string | null; memo?: string }) {
+  const actor = await resolve(a);
+  const t = title.trim().slice(0, 100);
+  if (!t) throw new Error("내용을 입력해주세요");
+  if (!["custom", "schedule", "question"].includes(kind)) throw new Error("잘못된 요청이에요");
+  if (kind === "schedule" && !isDate(dueDate)) throw new Error("병원 일정은 날짜가 필요해요");
+  const due = isDate(dueDate) ? dueDate : null;
+  const repeat = due && kind !== "schedule" && (extra?.repeat === "daily" || extra?.repeat === "weekly") ? extra.repeat : null; // 날짜가 있어야 반복할 수 있다
+  // 담당을 안 정하면 만든 사람이 맡는다(보통 환자 곁에서 돌보는 사람이 일을 만든다). 일부러 담당 없음(null)이면 비워 두고, 물어볼 것은 담당이 없다.
+  const wanted = extra?.assigneeId;
+  const owner = kind === "question" ? await soloOwner(actor.caseId, actor.memberId) : wanted === undefined || wanted === actor.memberId ? actor.memberId : await soloOwner(actor.caseId, actor.memberId);
+  const { data: row } = await db.from("tasks").insert({
+    case_id: actor.caseId, title: t, kind, source: "manual", assignee_id: owner,
+    due_date: due, due_time: due && isTime(dueTime) ? dueTime : null, repeat, memo: (extra?.memo ?? "").trim().slice(0, 500) || null,
+  }).select("id").single();
+  if (row && wanted && wanted !== actor.memberId) await assignTask(a, row.id, wanted); // 다른 가족에게 맡기면 그 가족에게 알린다(가족인지도 여기서 확인)
+  refresh();
+}
+
+export async function updateTask(a: Auth, taskId: string, patch: { title: string; dueDate: string | null; dueTime: string | null; repeat: string | null; assigneeId: string | null; memo: string }) {
+  const actor = await resolve(a);
+  const title = patch.title.trim().slice(0, 100);
+  if (!title) throw new Error("할 일 내용을 입력해주세요");
+  const { data: cur } = await db.from("tasks").select("due_date,assignee_id").eq("id", taskId).eq("case_id", actor.caseId).maybeSingle();
+  if (!cur) throw new Error("할 일을 찾을 수 없어요");
+  if (patch.assigneeId) {
+    const { data: m } = await db.from("members").select("id").eq("id", patch.assigneeId).eq("case_id", actor.caseId).maybeSingle();
+    if (!m) throw new Error("가족을 찾을 수 없어요");
+  }
+  const due = isDate(patch.dueDate) ? patch.dueDate : null;
+  if ((cur.assignee_id ?? null) !== (patch.assigneeId || null)) await assignTask(a, taskId, patch.assigneeId || null); // 담당이 바뀌면 가족에게 알린다
+  await db.from("tasks").update({
+    title, due_date: due, due_time: due && isTime(patch.dueTime) ? patch.dueTime : null,
+    repeat: due && (patch.repeat === "daily" || patch.repeat === "weekly") ? patch.repeat : null, // 날짜가 있어야 반복할 수 있다
+    memo: patch.memo.trim().slice(0, 500) || null,
+    // 날짜를 직접 바꾸면 그때부터 퇴원일 변경을 따라가지 않는다
+    ...(due !== cur.due_date ? { rel_day: null } : {}),
+  }).eq("id", taskId).eq("case_id", actor.caseId);
+  refresh();
+}
+
+// 할 일 메모
+export async function setTaskMemo(a: Auth, taskId: string, memo: string) {
+  const actor = await resolve(a);
+  const { data: t } = await db.from("tasks").select("assignee_id").eq("id", taskId).eq("case_id", actor.caseId).maybeSingle();
+  if (!t) throw new Error("할 일을 찾을 수 없어요");
+  await db.from("tasks").update({ memo: memo.trim().slice(0, 500) || null }).eq("id", taskId);
+  refresh();
+}
+
+// 진료 직후: 다음 외래 일정과 새로 생긴 할 일을 한 번에 넣고, 가족에게는 한 줄로만 알린다. 새 일은 적은 사람이 맡고, 다른 가족에게 넘기려면 상세에서 담당을 바꾼다.
+export async function recordVisit(a: Auth, v: { nextDate: string | null; nextTime: string | null; title: string; tasks: string[] }) {
+  const actor = await resolve(a);
+  const titles = v.tasks.map((t) => String(t).trim().slice(0, 100)).filter(Boolean).slice(0, 3);
+  const next = isDate(v.nextDate) ? v.nextDate : null;
+  if (next && next < todaySeoul()) throw new Error("다음 외래 날짜는 오늘 이후로 골라 주세요");
+  if (!next && !titles.length) return;
+  const owner = actor.memberId; // 진료 직후 새로 생긴 일도 만든 사람이 맡는다
+  const rows = [
+    ...(next ? [{ title: String(v.title).trim().slice(0, 100) || "외래 진료", kind: "schedule", due_date: next, due_time: isTime(v.nextTime) ? v.nextTime : null }] : []),
+    ...titles.map((title) => ({ title, kind: "custom", due_date: null, due_time: null })),
+  ].map((r) => ({ case_id: actor.caseId, source: "manual", assignee_id: owner, repeat: null, memo: null, ...r }));
+  await db.from("tasks").insert(rows);
+  await act(actor.caseId, `${actor.name}님이 진료 결과를 남겼어요${next ? `. 다음 외래 ${krDate(next)}` : ""}${titles.length ? `, 새 할 일 ${titles.length}개` : ""}`, actor.memberId);
+  await logEvent(actor.caseId, "visit_recorded", { next: !!next, tasks: titles.length });
+  refresh();
+}
+
+// 진료 중에 질문 없이 들은 말. 답을 들은 질문처럼 '들은 답'에 쌓이고, 씩씩이도 같은 근거로 읽는다.
+export async function addHeardNote(a: Auth, text: string) {
+  const actor = await resolve(a);
+  const memo = String(text).trim().slice(0, 500);
+  if (!memo) throw new Error("내용을 입력해주세요");
+  await db.from("tasks").insert({
+    case_id: actor.caseId, title: HEARD_NOTE, kind: "question", source: "manual", assignee_id: await soloOwner(actor.caseId, actor.memberId),
+    done: true, done_at: new Date().toISOString(), done_by: actor.name, memo,
+  });
+  refresh();
+}
+
+// 물어볼 것의 문구만 고친다(날짜·담당이 없는 질문용)
+export async function renameTask(a: Auth, taskId: string, title: string) {
+  const actor = await resolve(a);
+  const t = title.trim().slice(0, 100);
+  if (!t) throw new Error("내용을 입력해주세요");
+  await db.from("tasks").update({ title: t }).eq("id", taskId).eq("case_id", actor.caseId);
+  refresh();
+}
+
+export async function deleteTask(a: Auth, taskId: string) {
+  const actor = await resolve(a);
+  await db.from("tasks").delete().eq("id", taskId).eq("case_id", actor.caseId);
+  refresh();
+}
+
+// 날짜가 지난 일 중 이미 끝낸 것을 골라 한꺼번에 끝냄으로 정리한다. 지원 신청 할 일은 끝내면 '신청함'으로 바뀌어 버리고, 반복하는 일은 다음 회차가 이어져야 해서 둘은 남겨 둔다.
+export async function clearOverdue(a: Auth, picked: string[]): Promise<string[]> {
+  const actor = await resolve(a);
+  if (!Array.isArray(picked) || !picked.length) return [];
+  const { data } = await db.from("tasks").select("id,title,source,benefit_id").eq("case_id", actor.caseId).eq("done", false).neq("kind", "question").lt("due_date", todaySeoul()).is("repeat", null).in("id", picked.slice(0, 200).map(String));
+  const ids = (data ?? []).filter((t) => !benefitIdOfTask(t)).map((t) => t.id);
+  if (!ids.length) return [];
+  await db.from("tasks").update({ done: true, done_at: new Date().toISOString(), done_by: actor.name }).in("id", ids).eq("case_id", actor.caseId);
+  await act(actor.caseId, `${actor.name}님이 날짜가 지난 일 ${ids.length}개를 정리했어요`, actor.memberId);
+  await logEvent(actor.caseId, "overdue_cleared", { count: ids.length });
+  refresh();
+  return ids;
+}
+
+// 방금 끝낸 일을 미완료로 되돌린다(지난 일 한꺼번에 정리의 실행 취소)
+export async function reopenTasks(a: Auth, ids: string[]) {
+  const actor = await resolve(a);
+  if (!Array.isArray(ids) || !ids.length) return;
+  await db.from("tasks").update({ done: false, done_at: null, done_by: null }).in("id", ids.slice(0, 200).map(String)).eq("case_id", actor.caseId).eq("done", true);
+  refresh();
+}
+
+// 지난 일 중 하지 않아도 되는 일을 목록에서 치운다. 끝냈다고 거짓으로 표시하지 않으려고 완료가 아니라 삭제로 처리하고, 되돌리기가 같은 내용으로 다시 만든다.
+const RESTORE_COLS = ["title", "kind", "source", "due_date", "due_time", "rel_day", "assignee_id", "memo", "repeat", "benefit_id", "source_quote", "done", "done_at", "done_by"] as const;
+export async function dismissTask(a: Auth, taskId: string) {
+  const actor = await resolve(a);
+  const { data: t } = await db.from("tasks").select(RESTORE_COLS.join(",")).eq("id", taskId).eq("case_id", actor.caseId).maybeSingle();
+  if (!t) throw new Error("할 일을 찾을 수 없어요");
+  await db.from("tasks").delete().eq("id", taskId).eq("case_id", actor.caseId);
+  refresh();
+  return t as unknown as Record<string, unknown>;
+}
+export async function restoreTask(a: Auth, row: Record<string, unknown>) {
+  const actor = await resolve(a);
+  const clean = Object.fromEntries(RESTORE_COLS.filter((k) => k in row).map((k) => [k, typeof row[k] === "string" ? String(row[k]).slice(0, 500) : row[k]]));
+  if (typeof clean.title !== "string" || !clean.title) throw new Error("되돌릴 수 없어요");
+  await db.from("tasks").insert({ ...clean, case_id: actor.caseId });
+  refresh();
+}
+
+// 지난 할 일을 오늘 날짜로 즉시 변경
+export async function rescheduleTaskToToday(a: Auth, taskId: string, todayDate: string) {
+  const actor = await resolve(a);
+  if (!isDate(todayDate)) throw new Error("날짜가 올바르지 않아요");
+  await db.from("tasks").update({ due_date: todayDate, rel_day: null }).eq("id", taskId).eq("case_id", actor.caseId);
+  refresh();
+}
+
+// 지원 신청 할 일의 날짜를 마감 안에서 바꾼다(날짜를 직접 정하면 퇴원일 변경을 따라가지 않는다)
+export async function setTaskDue(a: Auth, taskId: string, dueDate: string) {
+  const actor = await resolve(a);
+  if (!isDate(dueDate)) throw new Error("날짜를 다시 골라 주세요");
+  const { data: t } = await db.from("tasks").select("id,title,source,benefit_id").eq("id", taskId).eq("case_id", actor.caseId).maybeSingle();
+  const bid = t ? benefitIdOfTask(t) : null;
+  if (!t || !bid) throw new Error("할 일을 찾을 수 없어요");
+  const data = await loadCase(actor.caseId);
+  const r = data.results.find((x) => x.benefit.id === bid);
+  const today = todaySeoul();
+  const end = r?.deadline.state === "open" ? r.deadline.endDate : undefined;
+  let due = dueDate < today ? today : dueDate;
+  if (end && due > end) due = end >= today ? end : today;
+  await db.from("tasks").update({ due_date: due, rel_day: null }).eq("id", taskId).eq("case_id", actor.caseId);
+  await act(actor.caseId, `${actor.name}님이 "${t.title}" 날짜를 ${krDate(due)}로 바꿨어요`, actor.memberId);
+  refresh();
+}

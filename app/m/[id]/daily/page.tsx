@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 
-// 예전 가족 전용 주소. 이제 모든 가족이 /c/<구성원 ID>에서 같은 화면을 쓴다.
-export default async function MemberDaily(props: PageProps<"/m/[id]/daily">) {
-  const { id } = await props.params;
-  redirect(`/c/${id}/daily`);
+// 예전 가족 전용 주소(/m/<구성원 ID>/daily). 안내 화면으로 보낸다.
+export default function MemberDaily() {
+  redirect("/moved");
 }

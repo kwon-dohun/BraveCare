@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { savePacket } from "@/app/actions";
+import { savePacket } from "@/app/actions/benefits";
 import type { Auth } from "@/lib/db";
 import { PACKET, SILSON24_URL } from "@/lib/packet";
 import type { Reason } from "@/lib/benefits";

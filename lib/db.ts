@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
+import { isMemberToken, isAdminToken } from "./token";
 
 // 모든 접근은 서버에서 service role로만. RLS 정책이 없어 공개 키로는 아무것도 못 읽는다.
 // 빌드 타임 정적 분석 시 환경 변수가 없을 때를 대비해 더미 폴백 제공
@@ -19,8 +20,6 @@ export interface Actor {
 
 // URL 속 추측 불가능한 토큰이 곧 권한이다. 처음 만든 사람은 케이스 토큰(32자리), 참여한 가족은 구성원 접근 토큰("m"+32자리)으로 /c/<값>에 들어온다. 권한은 모두 같다.
 // 구성원 ID(PK)는 가족 화면에 그대로 보이므로 열쇠로 쓰지 않는다.
-export const isMemberToken = (t: string) => /^m[0-9a-f]{32}$/.test(t);
-export const isAdminToken = (t: string) => /^[0-9a-f]{32}$/.test(t);
 export async function actorFromAdminToken(token: string): Promise<Actor | null> {
   // 케이스와 처음 만든 가족을 한 번에 찾는다(DB 왕복 1회)
   const { data: m } = await db.from("members").select("id,name,case_id,cases!inner(admin_token)")

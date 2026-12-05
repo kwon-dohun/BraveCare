@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { addTask } from "@/app/actions";
+import { addTask } from "@/app/actions/tasks";
 import type { Auth } from "@/lib/db";
 import { useAct } from "@/components/useAct";
 import Icon from "@/components/Icon";

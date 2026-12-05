@@ -1,7 +1,8 @@
 "use client";
 import Segmented from "@/components/Segmented";
 import { useEffect, useState } from "react";
-import { updateCase, deleteCase, leaveCase, unlinkKakao, rotateAdminToken } from "@/app/actions";
+import { updateCase, deleteCase } from "@/app/actions/case";
+import { leaveCase, unlinkKakao, rotateAdminToken } from "@/app/actions/family";
 import type { Auth } from "@/lib/db";
 import type { CaseInput, Income, Living, Reason } from "@/lib/benefits";
 import { SIDO, SIGUNGU, REASON_LABEL, LIVING_LABEL, INCOME_OPTIONS } from "@/lib/options";

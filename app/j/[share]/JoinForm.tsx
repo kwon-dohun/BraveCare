@@ -1,6 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
-import { joinCase } from "@/app/actions";
+import { joinCase } from "@/app/actions/family";
 
 export default function JoinForm({ share }: { share: string }) {
   const [name, setName] = useState("");

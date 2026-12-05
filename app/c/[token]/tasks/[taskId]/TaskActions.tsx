@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { toggleTask, claimTask, unclaimTask } from "@/app/actions";
+import { toggleTask, claimTask, unclaimTask } from "@/app/actions/tasks";
 import { helpRequestText } from "@/lib/task-help";
 import type { Auth } from "@/lib/db";
 import { useAct } from "@/components/useAct";

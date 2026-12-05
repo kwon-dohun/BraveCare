@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createCase, logStart } from "../actions";
+import { createCase, logStart } from "../actions/case";
 import { useAct } from "@/components/useAct";
 import Icon from "@/components/Icon";
 import Mascot from "@/components/Mascot";

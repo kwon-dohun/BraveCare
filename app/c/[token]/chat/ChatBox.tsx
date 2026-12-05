@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { askChat } from "@/app/scan-actions";
-import { addTask } from "@/app/actions";
+import { addTask } from "@/app/actions/tasks";
 import type { Auth } from "@/lib/db";
 import { isEmergency, isCrisis, CRISIS_ANSWER, type ChatAnswer } from "@/lib/chat";
 import Mascot from "@/components/Mascot";

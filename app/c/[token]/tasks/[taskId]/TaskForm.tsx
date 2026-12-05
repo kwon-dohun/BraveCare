@@ -2,7 +2,7 @@
 import { cameFromApp } from "@/components/BackLink";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { updateTask, deleteTask } from "@/app/actions";
+import { updateTask, deleteTask } from "@/app/actions/tasks";
 import type { Auth } from "@/lib/db";
 import { useAct } from "@/components/useAct";
 import { helpRequestText } from "@/lib/task-help";
