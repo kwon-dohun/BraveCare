@@ -12,6 +12,7 @@ const SCRIPT: Action[] = [
   { type: "consent", items: ["discharge", "meds", "care", "contact"] },
   { type: "send" },
   { type: "decide" },
+  { type: "familyJoin" },
   { type: "respond", id: "meal", accept: true },
   { type: "respond", id: "escort", accept: true },
   { type: "respond", id: "nurse", accept: true },
@@ -55,7 +56,8 @@ export default function CityDemo() {
     hospital: s.phase === "idle" || s.phase === "consented",
     patient: s.phase === "registered",
     gov: s.phase === "sent" || s.alerts.length > 0,
-    provider: s.supports.some((x) => x.status === "approved"),
+    provider: s.supports.some((x) => x.status === "approved") && s.family.joined,
+    family: s.phase === "decided" && !s.family.joined,
   };
 
   return (
@@ -104,7 +106,7 @@ export default function CityDemo() {
         <Pane title="돌봄 제공기관" who="제공기관" sub="지역 돌봄 제공기관 (가상)" on={focus.provider}>
           <Provider s={s} act={act} />
         </Pane>
-        <Phone s={s} act={act} on={focus.patient} />
+        <Phone key={`${s.city}-${s.log.length === 0}`} s={s} act={act} on={focus.patient || focus.family} />
       </section>
 
       {/* 장부 기록 + 생활권 현황 */}
@@ -272,7 +274,30 @@ function Provider({ s, act }: { s: State; act: (a: Action) => void }) {
 }
 
 function Phone({ s, act, on }: { s: State; act: (a: Action) => void; on: boolean }) {
+  const [manual, setManual] = useState<null | "patient" | "family">(null);
   const [picked, setPicked] = useState<Record<ConsentId, boolean>>({ discharge: true, meds: true, care: true, contact: true, diagnosis: false });
+  const view = manual ?? (s.family.joined && s.phase !== "d14" ? "family" : s.phase === "decided" ? "family" : "patient");
+  const town = s.city === "busan" ? "부산" : "세종";
+  const tabs = (
+    <div className="mb-2 grid w-[280px] grid-cols-2 rounded-full bg-background p-1 text-xs font-semibold">
+      {([["patient", `A씨 (${town})`], ["family", "딸 (서울)"]] as const).map(([id, label]) => (
+        <button key={id} type="button" onClick={() => setManual(id)} className={`min-h-0 rounded-full py-1.5 ${view === id ? "bg-card text-ink shadow-card" : "text-muted"}`}>{label}</button>
+      ))}
+    </div>
+  );
+  if (view === "family") return (
+    <div className={`flex flex-col items-center rounded-xl bg-card p-4 shadow-card ${on ? "ring-2 ring-primary" : ""}`}>
+      <div className="mb-2 flex w-full items-center gap-2">
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_STYLE["가족"]}`}>원거리 가족</span>
+        <h2 className="text-headline font-bold">씩씩케어 앱</h2>
+      </div>
+      {tabs}
+      <div className="flex h-[480px] w-[280px] flex-col gap-2.5 rounded-[2rem] border-[6px] border-ink bg-background p-4">
+        <FamilyView s={s} act={act} town={town} />
+      </div>
+    </div>
+  );
+
   const ok = CONSENT_ITEMS.filter((i) => i.need).every((i) => picked[i.id]);
   let body: React.ReactNode;
 
@@ -312,7 +337,7 @@ function Phone({ s, act, on }: { s: State; act: (a: Action) => void; on: boolean
   else body = (
     <>
       <p className="text-headline font-bold">{s.phase === "decided" ? "퇴원 준비가 끝났어요" : "오늘의 회복"}</p>
-      <div className="rounded-lg bg-[#ffeee6] p-2.5 text-xs text-[#9a3412]">딸: 첫 외래 동행 맡음 · 가족 초대로 함께 보는 중</div>
+      {s.family.joined && <div className="rounded-lg bg-[#ffeee6] p-2.5 text-xs text-[#9a3412]">딸(서울)이 함께 보는 중 · 첫 외래 동행 맡음</div>}
       <Plan s={s} />
       {s.phase !== "decided" && <div className="rounded-lg bg-background p-2.5 text-xs">오늘 기록: 통증 4/10 · 체온 정상 · 약 모두 먹음</div>}
     </>
@@ -324,7 +349,8 @@ function Phone({ s, act, on }: { s: State; act: (a: Action) => void; on: boolean
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_STYLE["환자"]}`}>환자·가족</span>
         <h2 className="text-headline font-bold">씩씩케어 앱</h2>
       </div>
-      <div className="flex h-[520px] w-[280px] flex-col gap-3 rounded-[2rem] border-[6px] border-ink bg-background p-4">
+      {tabs}
+      <div className="flex h-[480px] w-[280px] flex-col gap-3 rounded-[2rem] border-[6px] border-ink bg-background p-4">
         {body}
       </div>
     </div>
@@ -371,5 +397,44 @@ function Zones({ s }: { s: State }) {
         ))}
       </div>
     </div>
+  );
+}
+
+function FamilyView({ s, act, town }: { s: State; act: (a: Action) => void; town: string }) {
+  if (!s.family.joined) {
+    if (s.phase === "idle" || s.phase === "registered") return <Empty text="엄마가 퇴원 정보를 보내면 초대 링크가 와요" />;
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+        <Mascot size={56} />
+        <p className="text-headline font-bold">엄마의 퇴원 계획에 초대됐어요</p>
+        <p className="text-xs text-muted">{town}에 가지 않아도 같은 계획과 진행 상황을 실시간으로 볼 수 있어요.</p>
+        <button type="button" onClick={() => act({ type: "familyJoin" })} className="min-h-0 w-full bg-primary py-3 text-sm font-bold text-ink">초대 링크로 참여 · 외래 동행 맡기</button>
+      </div>
+    );
+  }
+  const feed = s.log.map((l, i) => ({ ...l, i })).filter((l) => l.hour >= (s.family.joinedAt ?? 0) && l.who !== "씩씩케어").sort((a, b) => b.hour - a.hour || b.i - a.i).slice(0, 4);
+  const delayed = s.supports.filter((x) => x.status === "delayed");
+  return (
+    <>
+      <div>
+        <p className="text-xs text-muted">서울에서 보는 중 · 실시간</p>
+        <p className="text-headline font-bold">엄마 회복 현황 <span className="text-sm font-semibold text-accent">{dayLabel(s.hour)}</span></p>
+      </div>
+      {delayed.length > 0 && <div className="rounded-lg bg-[#fef2f2] p-2.5 text-xs text-[#b91c1c]">‘{delayed[0].name}’이 아직 시작되지 않아 행정복지센터가 확인 중이에요.</div>}
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="rounded-lg bg-card p-2 shadow-card"><p className="text-muted">지원 진행</p><p className="font-display text-headline">{s.supports.filter((x) => ["started", "reassigned", "done"].includes(x.status)).length}/{s.supports.length}</p></div>
+        <div className="rounded-lg bg-card p-2 shadow-card"><p className="text-muted">내 역할</p><p className="font-semibold">{s.family.role}</p></div>
+      </div>
+      <p className="text-xs font-semibold">실시간 소식</p>
+      <ul className="space-y-1.5">
+        {feed.map((l) => (
+          <li key={l.i} className="rounded-lg bg-card p-2 text-[11px] leading-snug shadow-card">
+            <span className={`mr-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${ROLE_STYLE[l.who]}`}>{l.who}</span>
+            <span className="text-muted">{dayLabel(l.hour)}</span>
+            <p className="mt-0.5">{l.text}</p>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

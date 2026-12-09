@@ -60,6 +60,7 @@ export interface State {
   log: LogEntry[];
   alerts: string[];
   erased: boolean;
+  family: { joined: boolean; joinedAt?: number; role?: string };
 }
 
 export const CITY: Record<City, {
@@ -114,7 +115,7 @@ function supportsFor(city: City): Support[] {
 }
 
 export function initial(city: City = "busan"): State {
-  return { city, phase: "idle", hour: -72, consent: {}, supports: [], form: [], log: [], alerts: [], erased: false };
+  return { city, phase: "idle", hour: -72, consent: {}, supports: [], form: [], log: [], alerts: [], erased: false, family: { joined: false } };
 }
 
 const add = (s: State, who: Role, text: string): LogEntry[] => [...s.log, { hour: s.hour, who, text }];
@@ -125,6 +126,7 @@ export type Action =
   | { type: "consent"; items: ConsentId[] }
   | { type: "send" }
   | { type: "decide" }
+  | { type: "familyJoin" }
   | { type: "respond"; id: string; accept: boolean }
   | { type: "discharge" }
   | { type: "check72" }
@@ -169,6 +171,15 @@ export function step(s: State, a: Action): State {
       return { ...s, phase: "decided", hour: -24, supports, log: add({ ...s, hour: -24 }, "지자체", `통합돌봄 담당자가 지원 ${supports.length}건을 결정하고 제공기관에 요청`) };
     }
 
+    case "familyJoin": {
+      if (s.family.joined || !["consented", "sent", "decided"].includes(s.phase)) return s;
+      return {
+        ...s,
+        family: { joined: true, joinedAt: s.hour, role: "첫 외래 동행" },
+        log: add(s, "가족", "서울 사는 딸이 초대 링크로 참여. 현장에 오지 않고도 같은 계획을 보며 '첫 외래 동행'을 맡음"),
+      };
+    }
+
     case "respond": {
       if (s.phase !== "decided" && s.phase !== "discharged") return s;
       const sup = s.supports.find((x) => x.id === a.id);
@@ -185,6 +196,7 @@ export function step(s: State, a: Action): State {
         if (x.via) log = [...log, { hour: 0, who: "도시 인프라", text: `${x.via}: '${x.name}' 전달 기록이 장부에 남음` }];
         return x.id === "meal" || x.via ? { ...x, status: "started" as SupportStatus } : x;
       });
+      if (s.family.joined) log = [...log, { hour: 0, who: "가족", text: "딸(서울): 퇴원 완료와 식사 도착을 앱에서 실시간으로 확인" }];
       return { ...s, phase: "discharged", hour: 0, supports, log };
     }
 
@@ -202,6 +214,8 @@ export function step(s: State, a: Action): State {
         }
         return x;
       });
+      log.push({ hour: 72, who: "환자", text: "오늘 회복 기록: 통증 4/10 · 체온 정상 · 약 모두 먹음" });
+      if (s.family.joined) log.push({ hour: 72, who: "가족", text: alerts.length ? `딸(서울)에게 알림: ${alerts.length}건 지연, 지자체가 확인 중` : "딸(서울)에게 알림: 계획된 지원이 모두 시작됨" });
       return { ...s, phase: "h72", hour: 72, supports, alerts, log };
     }
 
@@ -210,7 +224,9 @@ export function step(s: State, a: Action): State {
       if (!sup || sup.status !== "delayed") return s;
       const supports = s.supports.map((x) => x.id === a.id ? { ...x, status: "reassigned" as SupportStatus, provider: x.altProvider } : x);
       const alerts = s.alerts.filter((m) => !m.startsWith(`'${sup.name}'`));
-      return { ...s, supports, alerts, log: add(s, "지자체", `'${sup.name}' 대체 기관 ${sup.altProvider} 배정 → 가족 앱 일정 갱신`) };
+      let log = add(s, "지자체", `'${sup.name}' 대체 기관 ${sup.altProvider} 배정 → 가족 앱 일정 갱신`);
+      if (s.family.joined) log = [...log, { hour: s.hour, who: "가족" as Role, text: `딸(서울)에게 알림: '${sup.name}' 새 방문 일정 확정` }];
+      return { ...s, supports, alerts, log };
     }
 
     case "close14": {

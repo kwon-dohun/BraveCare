@@ -62,3 +62,11 @@ test("14일 마무리에서 임시 연계정보를 파기한다", () => {
   assert.equal(s.erased, true);
   assert.ok(s.supports.every((x) => x.status === "done"));
 });
+
+test("원거리 가족이 참여하면 지연·재배정 소식이 가족에게도 기록된다", () => {
+  const s = run(initial("busan"), { type: "register" }, { type: "consent", items: ["discharge", "meds", "care"] }, { type: "send" }, { type: "decide" }, { type: "familyJoin" },
+    { type: "respond", id: "meal", accept: true }, { type: "respond", id: "care", accept: false }, { type: "discharge" }, { type: "check72" }, { type: "reassign", id: "care" });
+  const fam = s.log.filter((l) => l.who === "가족");
+  assert.ok(fam.some((l) => l.text.includes("지연")));
+  assert.ok(fam.some((l) => l.text.includes("새 방문 일정")));
+});
