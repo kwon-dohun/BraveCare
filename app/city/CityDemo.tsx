@@ -143,7 +143,7 @@ function Kpi({ label, value, hint, warn = false }: { label: string; value: strin
 
 function Pane({ title, who, sub, on, children }: { title: string; who: Role; sub: string; on: boolean; children: React.ReactNode }) {
   return (
-    <div className={`flex min-h-[460px] flex-col rounded-xl bg-card p-4 shadow-card transition-shadow ${on ? "ring-2 ring-primary" : ""}`}>
+    <div data-pane={who} className={`flex min-h-[460px] flex-col rounded-xl bg-card p-4 shadow-card transition-shadow ${on ? "ring-2 ring-primary" : ""}`}>
       <div className="flex items-center gap-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_STYLE[who]}`}>{who}</span>
         <h2 className="text-headline font-bold">{title}</h2>
@@ -286,7 +286,7 @@ function Phone({ s, act, on }: { s: State; act: (a: Action) => void; on: boolean
     </div>
   );
   if (view === "family") return (
-    <div className={`flex flex-col items-center rounded-xl bg-card p-4 shadow-card ${on ? "ring-2 ring-primary" : ""}`}>
+    <div data-pane="phone" className={`flex flex-col items-center rounded-xl bg-card p-4 shadow-card ${on ? "ring-2 ring-primary" : ""}`}>
       <div className="mb-2 flex w-full items-center gap-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_STYLE["가족"]}`}>원거리 가족</span>
         <h2 className="text-headline font-bold">씩씩케어 앱</h2>
@@ -344,7 +344,7 @@ function Phone({ s, act, on }: { s: State; act: (a: Action) => void; on: boolean
   );
 
   return (
-    <div className={`flex flex-col items-center rounded-xl bg-card p-4 shadow-card ${on ? "ring-2 ring-primary" : ""}`}>
+    <div data-pane="phone" className={`flex flex-col items-center rounded-xl bg-card p-4 shadow-card ${on ? "ring-2 ring-primary" : ""}`}>
       <div className="mb-2 flex w-full items-center gap-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_STYLE["환자"]}`}>환자·가족</span>
         <h2 className="text-headline font-bold">씩씩케어 앱</h2>
@@ -373,7 +373,7 @@ function Plan({ s }: { s: State }) {
 function Zones({ s }: { s: State }) {
   const c = CITY[s.city];
   return (
-    <div className="rounded-xl bg-card p-5 shadow-card">
+    <div data-pane="zones" className="rounded-xl bg-card p-5 shadow-card">
       <h2 className="text-headline font-bold">생활권 돌봄 현황 <span className="text-xs font-normal text-muted">(이름 없는 집계 · 가상 데이터)</span></h2>
       <p className="text-xs text-muted">퇴원 연계가 쌓이면 생활권별 수요와 공급 차이가 보여요. 돌봄 인력 배치와 지역 제도 갱신에 써요.</p>
       <div className="mt-3 grid grid-cols-2 gap-3">
