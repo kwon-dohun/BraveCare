@@ -70,3 +70,16 @@ test("원거리 가족이 참여하면 지연·재배정 소식이 가족에게�
   assert.ok(fam.some((l) => l.text.includes("지연")));
   assert.ok(fam.some((l) => l.text.includes("새 방문 일정")));
 });
+
+test("72시간 확인 뒤 회복 기록에서 위험 신호를 찾아 확인 요청하고 응급카드를 준비한다", () => {
+  const s = run(path("busan"), { type: "reassign", id: "care" }, { type: "risk" });
+  assert.equal(s.phase, "d5");
+  assert.equal(s.risk?.level, "확인 필요");
+  assert.ok(s.log.some((l) => l.text.includes("응급카드")));
+  assert.equal(step(s, { type: "close14" }).phase, "d14");
+});
+
+test("재알림이 남아 있으면 위험 신호 단계로 넘어가지 않는다", () => {
+  const s = step(path("busan"), { type: "risk" });
+  assert.equal(s.phase, "h72");
+});

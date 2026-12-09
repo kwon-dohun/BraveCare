@@ -13,6 +13,7 @@ export type Phase =
   | "decided" // 지자체가 지원 결정, 제공기관 응답 대기
   | "discharged" // 퇴원 당일
   | "h72" // 퇴원 후 72시간 이행 확인
+  | "d5" // 퇴원 후 5일: 회복 기록에서 위험 신호 감지
   | "d14"; // 퇴원 후 14일 마무리
 
 export type SupportStatus =
@@ -60,13 +61,15 @@ export interface State {
   log: LogEntry[];
   alerts: string[];
   erased: boolean;
+  risk?: { signals: string[]; level: "확인 필요"; nurse: string };
   family: { joined: boolean; joinedAt?: number; role?: string };
 }
 
 export const CITY: Record<City, {
   name: string; area: string; hospital: string; office: string;
   infra: { name: string; note: string }[];
-  zones: { id: string; label: string; discharges: number; unlinked: number; demand: Record<string, number>; supply: Record<string, number> }[];
+  zones: { id: string; label: string; discharges: number; unlinked: number; demand: Record<string, number>; supply: Record<string, number>; forecast: Record<string, number> }[];
+  forecastNote: string;
 }> = {
   busan: {
     name: "부산 에코델타시티",
@@ -77,11 +80,12 @@ export const CITY: Record<City, {
       { name: "단지 배송로봇", note: "식사·생활물품 전달" },
       { name: "스마트빌리지 웰니스센터", note: "건강상담 연계" },
     ],
+    forecastNote: "생활권 2: 다음 7일 퇴원 예정 등록이 몰려 방문돌봄이 8명분 부족할 것으로 예측 → 제공기관 2곳에 미리 일정 확보 요청",
     zones: [
-      { id: "z1", label: "생활권 1", discharges: 9, unlinked: 1, demand: { 방문돌봄: 6, 식사: 5, 병원동행: 4 }, supply: { 방문돌봄: 5, 식사: 8, 병원동행: 4 } },
-      { id: "z2", label: "생활권 2", discharges: 14, unlinked: 4, demand: { 방문돌봄: 11, 식사: 7, 병원동행: 6 }, supply: { 방문돌봄: 6, 식사: 8, 병원동행: 5 } },
-      { id: "z3", label: "생활권 3", discharges: 5, unlinked: 0, demand: { 방문돌봄: 3, 식사: 2, 병원동행: 2 }, supply: { 방문돌봄: 4, 식사: 6, 병원동행: 3 } },
-      { id: "z4", label: "생활권 4", discharges: 7, unlinked: 2, demand: { 방문돌봄: 5, 식사: 6, 병원동행: 3 }, supply: { 방문돌봄: 4, 식사: 4, 병원동행: 3 } },
+      { id: "z1", label: "생활권 1", discharges: 9, unlinked: 1, demand: { 방문돌봄: 6, 식사: 5, 병원동행: 4 }, supply: { 방문돌봄: 5, 식사: 8, 병원동행: 4 }, forecast: { 방문돌봄: 8, 식사: 6, 병원동행: 5 } },
+      { id: "z2", label: "생활권 2", discharges: 14, unlinked: 4, demand: { 방문돌봄: 11, 식사: 7, 병원동행: 6 }, supply: { 방문돌봄: 6, 식사: 8, 병원동행: 5 }, forecast: { 방문돌봄: 14, 식사: 9, 병원동행: 7 } },
+      { id: "z3", label: "생활권 3", discharges: 5, unlinked: 0, demand: { 방문돌봄: 3, 식사: 2, 병원동행: 2 }, supply: { 방문돌봄: 4, 식사: 6, 병원동행: 3 }, forecast: { 방문돌봄: 4, 식사: 3, 병원동행: 2 } },
+      { id: "z4", label: "생활권 4", discharges: 7, unlinked: 2, demand: { 방문돌봄: 5, 식사: 6, 병원동행: 3 }, supply: { 방문돌봄: 4, 식사: 4, 병원동행: 3 }, forecast: { 방문돌봄: 6, 식사: 6, 병원동행: 4 } },
     ],
   },
   sejong: {
@@ -93,11 +97,12 @@ export const CITY: Record<City, {
       { name: "공유차·자율주행 셔틀", note: "외래 이동 안내" },
       { name: "지역 건강관리 서비스", note: "회복 후 일상 건강관리 연계(검토)" },
     ],
+    forecastNote: "스마트리빙존 2: 다음 7일 방문돌봄이 5명분 부족할 것으로 예측 → 제공기관에 미리 일정 확보 요청",
     zones: [
-      { id: "z1", label: "스마트리빙존 1", discharges: 8, unlinked: 1, demand: { 방문돌봄: 5, 식사: 4, 외래이동: 6 }, supply: { 방문돌봄: 5, 식사: 6, 외래이동: 9 } },
-      { id: "z2", label: "스마트리빙존 2", discharges: 12, unlinked: 3, demand: { 방문돌봄: 9, 식사: 6, 외래이동: 8 }, supply: { 방문돌봄: 6, 식사: 7, 외래이동: 9 } },
-      { id: "z3", label: "혁신벤처존", discharges: 3, unlinked: 0, demand: { 방문돌봄: 2, 식사: 1, 외래이동: 2 }, supply: { 방문돌봄: 3, 식사: 3, 외래이동: 6 } },
-      { id: "z4", label: "주변 생활권", discharges: 6, unlinked: 2, demand: { 방문돌봄: 4, 식사: 5, 외래이동: 3 }, supply: { 방문돌봄: 3, 식사: 4, 외래이동: 5 } },
+      { id: "z1", label: "스마트리빙존 1", discharges: 8, unlinked: 1, demand: { 방문돌봄: 5, 식사: 4, 외래이동: 6 }, supply: { 방문돌봄: 5, 식사: 6, 외래이동: 9 }, forecast: { 방문돌봄: 6, 식사: 5, 외래이동: 7 } },
+      { id: "z2", label: "스마트리빙존 2", discharges: 12, unlinked: 3, demand: { 방문돌봄: 9, 식사: 6, 외래이동: 8 }, supply: { 방문돌봄: 6, 식사: 7, 외래이동: 9 }, forecast: { 방문돌봄: 11, 식사: 7, 외래이동: 9 } },
+      { id: "z3", label: "혁신벤처존", discharges: 3, unlinked: 0, demand: { 방문돌봄: 2, 식사: 1, 외래이동: 2 }, supply: { 방문돌봄: 3, 식사: 3, 외래이동: 6 }, forecast: { 방문돌봄: 2, 식사: 2, 외래이동: 3 } },
+      { id: "z4", label: "주변 생활권", discharges: 6, unlinked: 2, demand: { 방문돌봄: 4, 식사: 5, 외래이동: 3 }, supply: { 방문돌봄: 3, 식사: 4, 외래이동: 5 }, forecast: { 방문돌봄: 5, 식사: 5, 외래이동: 4 } },
     ],
   },
 };
@@ -131,6 +136,7 @@ export type Action =
   | { type: "discharge" }
   | { type: "check72" }
   | { type: "reassign"; id: string }
+  | { type: "risk" }
   | { type: "close14" };
 
 export function step(s: State, a: Action): State {
@@ -229,8 +235,25 @@ export function step(s: State, a: Action): State {
       return { ...s, supports, alerts, log };
     }
 
+    case "risk": {
+      if (s.phase !== "h72" || s.alerts.length > 0) return s;
+      const signals = ["통증 3일 연속 상승 (3 → 4 → 6)", "미열 이틀째 (37.8℃)", "수술 부위 진물 체크"];
+      const nurse = "보건소 방문간호팀 (가상)";
+      return {
+        ...s, phase: "d5", hour: 120, risk: { signals, level: "확인 필요", nurse },
+        log: [
+          ...s.log,
+          { hour: 120, who: "환자", text: "오늘 회복 기록: 통증 6/10 · 미열 37.8℃ · 상처 진물 있음" },
+          { hour: 120, who: "씩씩케어", text: `위험 신호 감지: ${signals.join(" · ")} → '확인 필요'로 분류 (진단 아님)` },
+          { hour: 120, who: "가족", text: "딸(서울)에게 알림: 엄마 회복 기록에서 확인이 필요한 변화가 있어요" },
+          { hour: 120, who: "지자체", text: `${nurse}에 오늘 방문 확인 요청 → 방문 후 외래 앞당김 여부를 병원에 문의` },
+          { hour: 120, who: "씩씩케어", text: "응급카드 준비: 119 연결 시 수술 종류·퇴원일·복용약·보호자 연락처(동의 항목)를 구급대에 전달" },
+        ],
+      };
+    }
+
     case "close14": {
-      if (s.phase !== "h72") return s;
+      if (s.phase !== "h72" && s.phase !== "d5") return s;
       const supports = s.supports.map((x) => (x.status === "started" || x.status === "reassigned" ? { ...x, status: "done" as SupportStatus } : x));
       const log = [
         ...add({ ...s, hour: 336 }, "씩씩케어", `14일 집중 인계 완료: 계획 ${supports.length}건 중 ${supports.filter((x) => x.status === "done").length}건 완료 → 지자체 정기 관리로 넘김`),

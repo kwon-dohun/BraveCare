@@ -20,6 +20,7 @@ const SCRIPT: Action[] = [
   { type: "discharge" },
   { type: "check72" },
   { type: "reassign", id: "care" },
+  { type: "risk" },
   { type: "close14" },
 ];
 
@@ -218,7 +219,7 @@ function Gov({ s, act }: { s: State; act: (a: Action) => void }) {
           <p className="font-semibold">A씨 퇴원 연계 1건</p>
           <p className="text-xs text-muted">병원 신청서 초안 · 동의 범위 내 정보</p>
         </div>
-        {s.phase !== "d14" && (
+        {s.phase !== "d14" && s.phase !== "d5" && (
           <div className="text-right">
             <p className="text-xs text-muted">72시간 이행 확인까지</p>
             <p className={`font-display text-headline tabular-nums ${s.hour >= 72 ? "text-[#b91c1c]" : "text-ink"}`}>{s.hour < 0 ? "퇴원 후 시작" : s.hour >= 72 ? "확인 시점" : `${until72}시간`}</p>
@@ -235,6 +236,14 @@ function Gov({ s, act }: { s: State; act: (a: Action) => void }) {
           </div>
         );
       })}
+      {s.phase === "d5" && s.risk && (
+        <div className="rounded-lg border border-[#fdba74] bg-[#fff7ed] p-3 text-sm">
+          <p className="font-semibold text-[#9a3412]">회복 위험 신호 · {s.risk.level}</p>
+          <ul className="mt-1 space-y-0.5 text-xs">{s.risk.signals.map((x) => <li key={x}>· {x}</li>)}</ul>
+          <p className="mt-1.5 text-xs">→ {s.risk.nurse} 오늘 방문 확인 요청됨 · 딸(서울)에게도 알림</p>
+          <p className="mt-1 text-[11px] text-muted">AI는 진단하지 않고 ‘확인이 필요한 상황’만 분류해요</p>
+        </div>
+      )}
       <ul className="space-y-2 text-sm">
         {s.supports.map((x) => (
           <li key={x.id} className="rounded-lg border border-line p-2.5">
@@ -246,7 +255,8 @@ function Gov({ s, act }: { s: State; act: (a: Action) => void }) {
       {s.phase === "sent" && <Btn onClick={() => act({ type: "decide" })}>지원 결정 · 제공기관에 요청</Btn>}
       {s.phase === "decided" && !s.supports.some((x) => x.status === "approved") && <Btn onClick={() => act({ type: "discharge" })}>퇴원 당일로 ▶</Btn>}
       {s.phase === "discharged" && <Btn onClick={() => act({ type: "check72" })}>퇴원 후 72시간 이행 확인 ▶</Btn>}
-      {s.phase === "h72" && s.alerts.length === 0 && <Btn onClick={() => act({ type: "close14" })}>퇴원 후 14일 마무리 ▶</Btn>}
+      {s.phase === "h72" && s.alerts.length === 0 && <Btn onClick={() => act({ type: "risk" })}>퇴원 후 5일 회복 기록 확인 ▶</Btn>}
+      {s.phase === "d5" && <Btn onClick={() => act({ type: "close14" })}>퇴원 후 14일 마무리 ▶</Btn>}
     </>
   );
 }
@@ -276,7 +286,7 @@ function Provider({ s, act }: { s: State; act: (a: Action) => void }) {
 function Phone({ s, act, on }: { s: State; act: (a: Action) => void; on: boolean }) {
   const [manual, setManual] = useState<null | "patient" | "family">(null);
   const [picked, setPicked] = useState<Record<ConsentId, boolean>>({ discharge: true, meds: true, care: true, contact: true, diagnosis: false });
-  const view = manual ?? (s.family.joined && s.phase !== "d14" ? "family" : s.phase === "decided" ? "family" : "patient");
+  const view = manual ?? (s.family.joined && s.phase !== "d14" && s.phase !== "d5" ? "family" : s.phase === "decided" ? "family" : "patient");
   const town = s.city === "busan" ? "부산" : "세종";
   const tabs = (
     <div className="mb-2 grid w-[280px] grid-cols-2 rounded-full bg-background p-1 text-xs font-semibold">
@@ -325,6 +335,23 @@ function Phone({ s, act, on }: { s: State; act: (a: Action) => void; on: boolean
       <p className="text-headline font-bold">퇴원 후 계획을 준비하고 있어요</p>
       <p className="text-xs text-muted">병원과 행정복지센터가 확인 중이에요. 다시 설명하거나 신청할 필요 없어요.</p>
       <Plan s={s} />
+    </>
+  );
+  else if (s.phase === "d5") body = (
+    <>
+      <p className="text-headline font-bold">오늘 몸 상태가 달라졌어요</p>
+      <div className="rounded-lg bg-[#fff7ed] p-2.5 text-xs text-[#9a3412]">통증이 사흘째 올라가고 미열이 있어요. 오늘 보건소 간호사님이 들르기로 했어요.</div>
+      <div className="rounded-lg border-2 border-[#b91c1c] bg-card p-2.5 text-xs">
+        <p className="font-bold text-[#b91c1c]">응급카드 · 119에 함께 전달</p>
+        <ul className="mt-1 space-y-0.5">
+          <li>수술: 무릎 수술 · 퇴원 5일째</li>
+          <li>복용약: 4종 (진통제 포함)</li>
+          <li>보호자: 딸 (서울)</li>
+          <li>협력병원: 협력병원 A (가상)</li>
+        </ul>
+        <p className="mt-1 text-[10px] text-muted">동의한 항목만 담겨요</p>
+      </div>
+      <button type="button" className="mt-auto min-h-0 w-full rounded-full bg-[#b91c1c] py-3 text-sm font-bold text-white">숨이 차거나 많이 아프면 119</button>
     </>
   );
   else if (s.phase === "d14") body = (
@@ -381,20 +408,23 @@ function Zones({ s }: { s: State }) {
   return (
     <div data-pane="zones" className="rounded-xl bg-card p-5 shadow-card">
       <h2 className="text-headline font-bold">생활권 돌봄 현황 <span className="text-xs font-normal text-muted">(이름 없는 집계 · 가상 데이터)</span></h2>
-      <p className="text-xs text-muted">퇴원 연계가 쌓이면 생활권별 수요와 공급 차이가 보여요. 돌봄 인력 배치와 지역 제도 갱신에 써요.</p>
+      <p className="text-xs text-muted">퇴원 3일 전 등록이 쌓이면, 다음 7일 돌봄 수요를 미리 예측해 제공기관 일정을 먼저 확보해요.</p>
+      <div data-shot="forecast" className="mt-2 rounded-lg bg-[#f1e9ff] p-2.5 text-xs text-[#5b21b6]"><b>AI 수요 예측</b> · {c.forecastNote}</div>
       <div className="mt-3 grid grid-cols-2 gap-3">
         {c.zones.map((z) => (
           <div key={z.id} className="rounded-lg border border-line p-3">
             <div className="flex items-center justify-between text-sm"><span className="font-semibold">{z.label}</span><span className="text-xs text-muted">퇴원 {z.discharges}건 · 미연결 <b className={z.unlinked ? "text-[#b91c1c]" : ""}>{z.unlinked}</b></span></div>
             <ul className="mt-2 space-y-1.5">
               {Object.keys(z.demand).map((r) => {
-                const d = z.demand[r], sp = z.supply[r], short = d > sp;
+                const d = z.demand[r], sp = z.supply[r], short = d > sp, f = z.forecast[r], fshort = f > sp;
                 return (
                   <li key={r} className="text-xs">
                     <div className="flex justify-between"><span>{r}</span><span className={short ? "font-semibold text-[#b91c1c]" : "text-muted"}>수요 {d} / 공급 {sp}{short ? " · 부족" : ""}</span></div>
                     <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-line">
-                      <div className={`h-full rounded-full ${short ? "bg-[#f87171]" : "bg-primary"}`} style={{ width: `${Math.min(100, (d / Math.max(d, sp)) * 100)}%` }} />
+                      <div className={`h-full rounded-full ${short ? "bg-[#f87171]" : "bg-primary"}`} style={{ width: `${Math.min(100, (d / Math.max(d, sp, f)) * 100)}%` }} />
                     </div>
+                    <div className="mt-0.5 flex justify-between text-[10px] text-[#6d28d9]"><span>다음 7일 예측</span><span className={fshort ? "font-semibold" : ""}>수요 {f}{fshort ? ` · ${f - sp}명분 부족 예상` : ""}</span></div>
+                    <div className="h-1 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-[#a78bfa]" style={{ width: `${Math.min(100, (f / Math.max(d, sp, f)) * 100)}%` }} /></div>
                   </li>
                 );
               })}
@@ -426,6 +456,7 @@ function FamilyView({ s, act, town }: { s: State; act: (a: Action) => void; town
         <p className="text-xs text-muted">서울에서 보는 중 · 실시간</p>
         <p className="text-headline font-bold">엄마 회복 현황 <span className="text-sm font-semibold text-accent">{dayLabel(s.hour)}</span></p>
       </div>
+      {s.phase === "d5" && <div className="rounded-lg bg-[#fff7ed] p-2.5 text-xs text-[#9a3412]">엄마 기록에서 확인이 필요한 변화가 있어요 · 오늘 방문간호 확인 예정</div>}
       {delayed.length > 0 && <div className="rounded-lg bg-[#fef2f2] p-2.5 text-xs text-[#b91c1c]">‘{delayed[0].name}’이 아직 시작되지 않아 행정복지센터가 확인 중이에요.</div>}
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="rounded-lg bg-card p-2 shadow-card"><p className="text-muted">지원 진행</p><p className="font-display text-headline">{s.supports.filter((x) => ["started", "reassigned", "done"].includes(x.status)).length}/{s.supports.length}</p></div>
