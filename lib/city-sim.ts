@@ -233,8 +233,9 @@ export function step(s: State, a: Action): State {
       if (s.phase !== "h72") return s;
       const supports = s.supports.map((x) => (x.status === "started" || x.status === "reassigned" ? { ...x, status: "done" as SupportStatus } : x));
       const log = [
-        ...add({ ...s, hour: 336 }, "씩씩케어", `14일 이행 결과 정리: 계획 ${supports.length}건 중 ${supports.filter((x) => x.status === "done").length}건 완료 → 지자체 정기 모니터링으로 인계`),
-        { hour: 336, who: "씩씩케어" as Role, text: "씩씩케어 임시 연계정보 파기 (병원 의료기록·지자체 행정기록은 각 기관 보존 기준 적용)" },
+        ...add({ ...s, hour: 336 }, "씩씩케어", `14일 집중 인계 완료: 계획 ${supports.length}건 중 ${supports.filter((x) => x.status === "done").length}건 완료 → 지자체 정기 관리로 넘김`),
+        { hour: 336, who: "씩씩케어" as Role, text: "기관 간 임시 연계정보 파기 (병원·지자체 기록은 각 기관 보존 기준, 환자·가족 앱 기록은 계속 사용)" },
+        { hour: 336, who: "가족" as Role, text: "이후 일정 자동 등록: 정기 외래 리포트 · 퇴원 30일 미신청 지원 점검 · 90일 보험 청구 확인 · 150일 재난적의료비 기한 확인" },
       ];
       return { ...s, phase: "d14", hour: 336, supports, log, erased: true };
     }

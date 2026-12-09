@@ -328,10 +328,16 @@ function Phone({ s, act, on }: { s: State; act: (a: Action) => void; on: boolean
     </>
   );
   else if (s.phase === "d14") body = (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
-      <Mascot size={72} mood="cheer" />
-      <p className="text-headline font-bold">14일 회복 일정을 마쳤어요</p>
-      <p className="text-xs text-muted">계획된 지원 {s.supports.length}건 완료. 이후 관리는 행정복지센터 정기 확인으로 이어져요. 씩씩케어의 연계 정보는 지웠어요.</p>
+    <div className="flex flex-1 flex-col gap-2.5">
+      <div className="flex items-center gap-2"><Mascot size={44} mood="cheer" /><div><p className="text-headline font-bold leading-tight">집중 인계 완료</p><p className="text-xs text-muted">지원 {s.supports.length}건 모두 도착했어요</p></div></div>
+      <div className="rounded-lg bg-accent-soft p-2.5 text-xs text-ink">이제 행정복지센터 정기 관리로 이어져요. 기관 사이 연계 정보만 지웠고, 내 기록은 그대로예요.</div>
+      <p className="text-xs font-semibold">앞으로의 일정 · 앱이 계속 챙겨요</p>
+      <ul className="space-y-1.5 text-xs">
+        {[["다음 외래", "회복 리포트 보여주기"], ["퇴원 30일", "아직 신청 안 한 지원 점검"], ["퇴원 90일", "빠진 보험 청구 확인"], ["퇴원 150일", "재난적의료비 신청 기한 확인"]].map(([d, t]) => (
+          <li key={d} className="flex items-center gap-2 rounded-lg bg-card p-2 shadow-card"><span className="w-[4.5rem] shrink-0 font-semibold text-accent">{d}</span><span>{t}</span></li>
+        ))}
+      </ul>
+      <p className="text-[11px] text-muted">다시 입원하거나 이상 신호가 이어지면 장부가 다시 열려요.</p>
     </div>
   );
   else body = (
