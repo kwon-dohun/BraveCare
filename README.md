@@ -4,7 +4,7 @@
 
 [웹 서비스](https://bravecare-kr.vercel.app) · [Android APK 받기](https://github.com/kwon-dohun/bravecare/releases/latest)
 
-> Android는 APK로 직접 설치해 사용한다. Google Play·App Store에는 아직 출시하지 않았으며, iOS 사용자는 웹 서비스를 이용한다.
+> 배포 현황: 웹 서비스와 Android APK를 제공한다. Android는 APK로 직접 설치해 사용한다. Google Play·App Store에는 아직 출시하지 않았으며, iOS 사용자는 웹 서비스를 이용한다.
 
 ## 소개
 
@@ -111,7 +111,7 @@ flowchart TD
 | 웹 (화면 + 서버) | Next.js 16.4 (App Router · Server Actions) · React 19.3 · TypeScript 5 · Tailwind CSS 4.3 |
 | 데이터베이스 | Supabase (PostgreSQL) · 모든 테이블 RLS 적용, 서버(service role)에서만 접근 |
 | 모바일 앱 | Expo SDK 58 · React Native 0.88 · react-native-webview · expo-notifications · expo-brightness · react-native-document-scanner-plugin |
-| AI | OpenAI API — 서류 읽기 GPT-4.1 mini, 챗봇 GPT-4o (JSON 응답 · 원문 대조 검증) |
+| AI | OpenAI API — 서류 읽기 및 챗봇 (JSON 응답 · 원문 대조 검증, 모델은 환경 설정 참조) |
 | 공공 데이터 | 식약처 의약품 제품 허가정보 · e약은요 · DUR, 보험개발원 실손24 참여 요양기관, 심평원 상병마스터(KCD) |
 | 연동 | 카카오 로그인(OAuth 2.0) · Expo Push |
 | 배포 · 운영 | Vercel (서울 리전, Cron으로 매일 자동 파기) · EAS Build (Android APK) |
@@ -240,6 +240,11 @@ npm test
 ```
 
 자동 테스트 106개가 지원 제도 판정, 문서 추출 검증, 챗봇 근거 검증, 약물 DUR 확인, 알림, 반복 할 일, 캘린더 파일, 외래 리포트 등을 다룬다.
+
+## 개발 문서
+
+- [AGENTS.md](AGENTS.md): Next.js 개발 및 에이전트 작업 규칙.
+- [supabase/schema.sql](supabase/schema.sql): 데이터베이스 스키마.
 
 ## 개인정보와 의료 안전 원칙
 
