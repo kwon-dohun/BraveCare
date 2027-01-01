@@ -124,17 +124,23 @@ async function easyInfo(b: string): Promise<string | null> {
 // ---- 식약처 DUR(의약품 안전사용 정보): 병용금기·노인주의·효능군중복 ----
 interface Taboo { INGR_KOR_NAME?: string; MIXTURE_INGR_KOR_NAME?: string; MIXTURE_CLASS_NAME?: string; PROHBT_CONTENT?: string | null }
 interface DurItem { EFFECT_NAME?: string; INGR_NAME?: string; PROHBT_CONTENT?: string | null }
-export interface DurMed { name: string; ingr: string; taboo: Taboo[]; elderly: DurItem[]; effect: DurItem[] }
+// failed: 성분이나 DUR 목록 가운데 조회하지 못한 것이 있는 약
+export interface DurMed { name: string; ingr: string; taboo: Taboo[]; elderly: DurItem[]; effect: DurItem[]; failed?: boolean }
 
-async function dur<T>(op: string, itemName: string, rows: number): Promise<T[]> {
+// 해당 내용이 없으면 빈 배열, 조회하지 못했으면 null. 둘을 섞으면 확인하지 못한 약도 '걸리는 조합이 없다'가 된다
+async function dur<T>(op: string, itemName: string, rows: number): Promise<T[] | null> {
   const raw = process.env.DATA_GO_KR_KEY;
-  if (!raw) return [];
+  if (!raw) return null;
   try {
     const r = await fetch(`https://apis.data.go.kr/1471000/DURPrdlstInfoService03/${op}?serviceKey=${encodeURIComponent(decodeURIComponent(raw))}&type=json&numOfRows=${rows}&itemName=${encodeURIComponent(itemName)}`, { next: { revalidate: 86400 }, signal: AbortSignal.timeout(8000) });
-    const items = r.ok ? (await r.json())?.body?.items : null;
+    if (!r.ok) return null;
+    const j = await r.json();
+    const code = j?.header?.resultCode;
+    if (code && code !== "00" && code !== "03") return null; // 00 정상, 03 해당 자료 없음
+    const items = j?.body?.items;
     return Array.isArray(items) ? items : [];
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -142,15 +148,20 @@ async function dur<T>(op: string, itemName: string, rows: number): Promise<T[]> 
 export async function durMeds(names: string[]): Promise<DurMed[]> {
   return Promise.all(names.slice(0, 8).map(async (name) => {
     const b = baseName(name);
+    if (b.length < 2) return { name, ingr: "", taboo: [], elderly: [], effect: [], failed: true }; // 영문 이름처럼 제품 이름을 못 뽑은 약
     const [[detail], taboo, elderly, effect] = await Promise.all([
       call("getDrugPrdtPrmsnDtlInq08", b, 1),
       dur<Taboo>("getUsjntTabooInfoList03", b, 300),
       dur<DurItem>("getOdsnAtentInfoList03", b, 5),
       dur<DurItem>("getEfcyDplctInfoList03", b, 5),
     ]);
-    return { name: b, ingr: detail?.MAIN_ITEM_INGR ?? "", taboo, elderly, effect };
+    const ingr = detail?.MAIN_ITEM_INGR ?? "";
+    return { name: b, ingr, taboo: taboo ?? [], elderly: elderly ?? [], effect: effect ?? [], failed: !ingr || !taboo || !elderly || !effect };
   }));
 }
+
+// a의 병용금기 목록에 b의 성분이 있는지
+const tabooHit = (a: DurMed, b: DurMed) => a.taboo.find((t) => t.MIXTURE_INGR_KOR_NAME && b.ingr.includes(t.MIXTURE_INGR_KOR_NAME));
 
 // 서류함 약들끼리 맞춰 본 결과를 씩씩이 근거용 줄로. 순수 함수라 테스트한다
 export function durFindings(meds: DurMed[], senior: boolean): string[] {
@@ -158,9 +169,9 @@ export function durFindings(meds: DurMed[], senior: boolean): string[] {
   const uniq = <T,>(xs: T[]) => [...new Set(xs)];
   for (const a of meds) {
     for (const b of meds) {
-      if (a === b || !b.ingr) continue;
-      const hit = a.taboo.find((t) => t.MIXTURE_INGR_KOR_NAME && b.ingr.includes(t.MIXTURE_INGR_KOR_NAME));
-      if (hit && a.name < b.name) out.push(`함께 먹으면 안 되는 조합(병용금기): ${a.name} + ${b.name}${hit.PROHBT_CONTENT ? ` — ${hit.PROHBT_CONTENT}` : ""}`);
+      if (a.name >= b.name) continue; // 쌍마다 한 번만
+      const hit = tabooHit(a, b) ?? tabooHit(b, a); // 한쪽 약의 목록에만 있을 수도 있어 둘 다 본다
+      if (hit) out.push(`함께 먹으면 안 되는 조합(병용금기): ${a.name} + ${b.name}${hit.PROHBT_CONTENT ? ` — ${hit.PROHBT_CONTENT}` : ""}`);
     }
     const others = uniq(a.taboo.map((t) => t.MIXTURE_CLASS_NAME).filter((c): c is string => !!c)).slice(0, 5);
     if (others.length) out.push(`${a.name}과 함께 쓰면 안 되는 약 종류(병용금기): ${others.join(", ")}`);
@@ -170,4 +181,14 @@ export function durFindings(meds: DurMed[], senior: boolean): string[] {
   for (const m of meds) for (const e of uniq(m.effect.map((x) => x.EFFECT_NAME).filter((x): x is string => !!x))) byEffect.set(e, [...(byEffect.get(e) ?? []), m.name]);
   for (const [e, ns] of byEffect) if (ns.length > 1) out.push(`같은 효능군 약이 겹침(효능군중복, ${e}): ${ns.join(", ")}`);
   return out;
+}
+
+// 씩씩이 근거로 넣을 DUR 글. 조회하지 못한 약과 durMeds가 보지 않은 약(8개 초과)은 '없어요'에 넣지 않고 따로 적는다
+export function durText(names: string[], meds: DurMed[], senior: boolean): string {
+  const lines = durFindings(meds, senior);
+  const ok = meds.filter((m) => !m.failed).map((m) => m.name);
+  const missed = [...meds.filter((m) => m.failed).map((m) => m.name), ...names.slice(meds.length).map((n) => baseName(n) || n)];
+  if (!lines.length && (ok.length > 1 || !missed.length)) lines.push(`가장 최근 약봉투의 약(${ok.join(", ")})끼리는 식약처 DUR 병용금기·효능군중복에 걸리는 조합이 없어요.`);
+  if (missed.length) lines.push(`확인하지 못한 약: ${missed.join(", ")}. 이 약을 다른 약과 함께 먹어도 되는지는 식약처 DUR로 확인하지 못했어요.`);
+  return lines.join("\n");
 }
