@@ -43,3 +43,36 @@ test("DUR: 서류함 약끼리 병용금기·효능군중복, 65세 이상만 �
   assert.ok(!f.some((x) => x.startsWith("노인주의")));
   assert.ok(durFindings([a], true).includes("노인주의: 가약정 — 낙상 위험"));
 });
+
+test("DUR: 병용금기가 가나다순으로 뒤인 약의 목록에만 있어도 한 번 알린다", async () => {
+  const { durFindings } = await import("./drug.ts");
+  const a = { name: "가약정", ingr: "[M1]심바스타틴", taboo: [], elderly: [], effect: [] };
+  const b = { name: "나약정", ingr: "[M2]이트라코나졸", taboo: [{ MIXTURE_INGR_KOR_NAME: "심바스타틴", PROHBT_CONTENT: "횡문근융해증" }], elderly: [], effect: [] };
+  const line = "함께 먹으면 안 되는 조합(병용금기): 가약정 + 나약정 — 횡문근융해증";
+  assert.deepEqual(durFindings([a, b], false), [line]);
+  assert.deepEqual(durFindings([b, a], false), [line]);
+});
+
+test("DUR: 조회하지 못한 약과 8개를 넘은 약은 '없어요'에 넣지 않고 따로 적는다", async () => {
+  const { durText } = await import("./drug.ts");
+  const med = (name: string, failed = false) => ({ name, ingr: "[M1]성분", taboo: [], elderly: [], effect: [], failed });
+  assert.equal(durText(["가약정", "나약정 5mg"], [med("가약정"), med("나약정")], false), "가장 최근 약봉투의 약(가약정, 나약정)끼리는 식약처 DUR 병용금기·효능군중복에 걸리는 조합이 없어요.");
+  const partial = durText(["가약정", "나약정", "다약정 5mg"], [med("가약정"), med("나약정", true)], false);
+  assert.ok(partial.startsWith("확인하지 못한 약: 나약정, 다약정."));
+  assert.ok(!partial.includes("조합이 없어요"));
+});
+
+test("DUR: 식약처 조회가 실패하면 빈 결과가 아니라 확인하지 못한 약으로 표시한다", async () => {
+  const { durMeds } = await import("./drug.ts");
+  const { fetch } = globalThis;
+  const key = process.env.DATA_GO_KR_KEY;
+  process.env.DATA_GO_KR_KEY = "test";
+  globalThis.fetch = async () => { throw new Error("timeout"); };
+  try {
+    assert.deepEqual((await durMeds(["가약정 5mg", "Tylenol Tab"])).map((m) => [m.name, m.failed]), [["가약정", true], ["Tylenol Tab", true]]);
+  } finally {
+    globalThis.fetch = fetch;
+    if (key === undefined) delete process.env.DATA_GO_KR_KEY;
+    else process.env.DATA_GO_KR_KEY = key;
+  }
+});

@@ -14,7 +14,7 @@ import { DOC_TYPE_LABEL } from "@/lib/extract";
 import { loadCase } from "@/lib/load";
 import { caseBrief } from "@/lib/brief";
 import { krDate } from "@/lib/format";
-import { baseName, drugInfo, suggestNames, durMeds, durFindings } from "@/lib/drug";
+import { baseName, drugInfo, suggestNames, durMeds, durText } from "@/lib/drug";
 
 const seoulDay = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 import { glossaryFor } from "@/lib/glossary";
@@ -145,8 +145,7 @@ export async function askChat(a: Auth, question: string, history: Past[] = []): 
   const latestMeds = ((docs ?? []).find((d) => d.doc_type === "medication" && (d.fields as DocFields | null)?.meds?.length)?.fields as DocFields | undefined)?.meds.map((m) => m.name) ?? [];
   if (latestMeds.length && /같이|함께|병용|섞|조심|주의|부작용|금기|괜찮|먹어도|조영|CT|MRI|검사|겹치|중복/i.test(q)) {
     const age = Number(data.today.slice(0, 4)) - data.input.birthYear;
-    const found = durFindings(await durMeds(latestMeds), age >= 65);
-    sources.push({ label: "식약처 DUR(의약품 안전사용 정보, 가장 최근 약봉투의 약끼리 확인)", text: found.length ? found.join("\n") : `가장 최근 약봉투의 약(${latestMeds.map(baseName).join(", ")})끼리는 식약처 DUR 병용금기·효능군중복에 걸리는 조합이 없어요.` });
+    sources.push({ label: "식약처 DUR(의약품 안전사용 정보, 가장 최근 약봉투의 약끼리 확인)", text: durText(latestMeds, await durMeds(latestMeds), age >= 65) });
   }
   const verdicts = Object.fromEntries(data.results.map((r) => [r.benefit.id, r.verdict]));
   const hist = Array.isArray(history) ? history : [];
